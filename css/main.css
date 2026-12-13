@@ -12634,11 +12634,11 @@ html { scrollbar-gutter: stable; }
        real rendered height so the layout is final from the first paint. */
     #exposureSection { min-height: 289px; }
     .bottom-fold-group { min-height: 113px; }
-    /* Macro panel: geo feed + econ calendar land async at REAL measured heights —
-       reserving them fully means the sections below never move (blank space sits
-       below the fold for the ~2s of loading). Calendar releases when collapsed. */
-    #geoMacroSection:not(.gm-collapsed) { min-height: 2050px; }
-    #econCalSection:not(.ec-collapsed) { min-height: 1830px; }
+    /* Macro panel: NO fixed height reservation for the geo feed / econ calendar. The old
+       2050px / 1830px were measured when the curated feed had ~40 headlines; with today's
+       ~9 they left ~1,500px of empty page between the news and the calendar ("parts are
+       missing"). While loading, each section already holds its own sized placeholder
+       (.macro-loading min-height 460px / 980px), so nothing jumps during the load. */
 }
 
 /* ══ Mobile drawer header: brand LOGO instead of the ✕ close button ══
@@ -13179,3 +13179,98 @@ html.day-mode .fsx-seg button.on, html.day-mode .fsx-pk-done { color: #fff; }
 /* News post image shown immediately while the AI transcription runs (js/discord-news.js). */
 .dn-vision-preview { display: block; width: 100%; max-height: 520px; object-fit: contain; border-radius: 10px; margin-top: 8px; background: rgba(148, 163, 184, 0.06); }
 .dn-vision-wait { padding-bottom: 0 !important; }
+
+/* ══ FEDWATCH (macro page) — FOMC decision probabilities + market regime ══
+   js/fedwatch-view.js renders into #fedWatchSection (frame = .econ-cal-section). New component:
+   these rules touch nothing else. Cut = cyan, hold = slate, hike = amber (rate direction, not
+   good/bad). Phones (end of block) swap the meetings matrix for a compact one-line-per-meeting list. */
+.fw-head .ec-title { flex: 1; }
+.fw-asof { font-size: 12px; color: #9fb0c0; white-space: nowrap; }
+.fw-body { margin-top: 12px; }
+.fw-loading { min-height: 420px; padding: 16px; }
+.fw-error { padding: 14px; font-size: 13px; color: #fca5a5; }
+.fw-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.fw-kpi { display: flex; flex-direction: column; gap: 3px; padding: 11px 13px; border-radius: 11px;
+    background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); min-width: 0; }
+.fw-kpi-lbl { font-size: 12px; font-weight: 700; color: #9fb0c0; }
+.fw-kpi-val { font-size: 21px; font-weight: 900; color: #fff; font-family: 'Heebo', 'Assistant', sans-serif; }
+.fw-kpi-sub { font-size: 12px; color: #cfd8e3; }
+.fw-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; margin-bottom: 14px; }
+.fw-next, .fw-regime { padding: 12px 14px; border-radius: 11px; background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.08); min-width: 0; }
+.fw-sub { font-size: 13.5px; font-weight: 800; color: #e4e4ee; margin-bottom: 10px; }
+.fw-bar-row { display: grid; grid-template-columns: 74px minmax(0, 1fr) 62px; grid-template-areas: "lbl bar val" ". deltas deltas";
+    align-items: center; column-gap: 10px; row-gap: 3px; margin-bottom: 9px; }
+.fw-bar-lbl { grid-area: lbl; font-size: 13px; font-weight: 700; color: #e4e4ee; }
+.fw-bar { grid-area: bar; height: 12px; border-radius: 6px; background: rgba(255,255,255,0.06); overflow: hidden; }
+.fw-bar i { display: block; height: 100%; border-radius: 6px; transition: width .35s ease; }
+.fw-cut .fw-bar i { background: #00e5ff; }
+.fw-hold .fw-bar i { background: #94a3b8; }
+.fw-hike .fw-bar i { background: #f59e0b; }
+.fw-bar-val { grid-area: val; font-size: 15px; font-weight: 900; color: #fff; text-align: left; }
+.fw-bar-deltas { grid-area: deltas; display: flex; gap: 8px; flex-wrap: wrap; }
+.fw-delta { font-size: 11px; color: #9fb0c0; }
+.fw-delta.fw-up { color: #fbbf24; }
+.fw-delta.fw-down { color: #67e8f9; }
+.fw-dist { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
+.fw-dist-lbl { font-size: 12px; color: #9fb0c0; }
+.fw-pill { font-size: 12px; color: #e4e4ee; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); }
+.fw-pill-now { border-color: rgba(148,163,184,0.55); }
+.fw-pill b { color: #fff; }
+.fw-regime-tag { font-size: 11.5px; font-weight: 700; color: #67e8f9; margin-inline-start: 6px; }
+.fw-rchips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.fw-rchip { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 9px; background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.08); border-inline-start: 3px solid rgba(148,163,184,0.5); min-width: 0; }
+.fw-rchip.fw-hawk { border-inline-start-color: #f59e0b; }
+.fw-rchip.fw-dove { border-inline-start-color: #00e5ff; }
+.fw-rchip.fw-bull { border-inline-start-color: #10b981; }
+.fw-rchip.fw-bear { border-inline-start-color: #ef4444; }
+.fw-rchip-lbl { font-size: 11px; color: #9fb0c0; font-weight: 700; }
+.fw-rchip b { font-size: 13px; color: #fff; }
+.fw-rchip small { font-size: 11px; color: #cfd8e3; }
+.fw-notes { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 6px; }
+.fw-notes li { font-size: 12.5px; line-height: 1.6; color: #dbe3ec; }
+.fw-matrix-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); }
+.fw-matrix { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.fw-matrix th, .fw-matrix td { padding: 7px 9px; text-align: center; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,0.05); color: #e4e4ee; }
+.fw-matrix thead th { font-size: 11.5px; font-weight: 800; color: #9fb0c0; background: rgba(255,255,255,0.03); }
+.fw-matrix thead th small { display: block; font-size: 10px; font-weight: 700; color: #cbd5e1; }
+.fw-matrix th.fw-col-now { color: #e4e4ee; }
+.fw-matrix .fw-row-date { text-align: right; font-weight: 800; color: #fff; }
+.fw-matrix td.fw-top { font-weight: 900; color: #fff; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.55); }
+.fw-matrix .fw-cum { font-weight: 700; color: #cfd8e3; }
+.fw-mlist { display: none; }
+.fw-foot { margin-top: 10px; font-size: 11px; color: #9fb0c0; line-height: 1.6; }
+html.day-mode .fw-kpi, html.day-mode .fw-next, html.day-mode .fw-regime, html.day-mode .fw-rchip { background: rgba(58,50,36,0.04); border-color: rgba(58,50,36,0.2); }
+html.day-mode .fw-kpi-val, html.day-mode .fw-bar-val, html.day-mode .fw-pill b, html.day-mode .fw-rchip b,
+html.day-mode .fw-matrix .fw-row-date, html.day-mode .fw-matrix td.fw-top { color: #1f2937; }
+html.day-mode .fw-kpi-lbl, html.day-mode .fw-asof, html.day-mode .fw-delta, html.day-mode .fw-dist-lbl,
+html.day-mode .fw-rchip-lbl, html.day-mode .fw-foot, html.day-mode .fw-matrix thead th { color: #5b5446; }
+html.day-mode .fw-kpi-sub, html.day-mode .fw-sub, html.day-mode .fw-bar-lbl, html.day-mode .fw-pill, html.day-mode .fw-notes li,
+html.day-mode .fw-rchip small, html.day-mode .fw-matrix th, html.day-mode .fw-matrix td, html.day-mode .fw-matrix .fw-cum { color: #3a3224; }
+html.day-mode .fw-regime-tag, html.day-mode .fw-head .ec-title { color: #0e7490; }
+html.day-mode .fw-matrix thead th small { color: #5b5446; }
+html.day-mode .fw-delta.fw-up { color: #b45309; }
+html.day-mode .fw-delta.fw-down { color: #0e7490; }
+html.day-mode .fw-matrix td.fw-top { box-shadow: inset 0 0 0 1.5px rgba(58,50,36,0.55); }
+@media (max-width: 1023px) {
+    .fw-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 768px) {
+    .fw-head { flex-wrap: wrap; }
+    .fw-asof { order: 3; width: 100%; padding-inline-start: 38px; }
+    .fw-kpis { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .fw-kpis .fw-kpi:last-child { grid-column: 1 / -1; }
+    .fw-kpi-val { font-size: 18px; }
+    .fw-rchips { grid-template-columns: minmax(0, 1fr); }
+    .fw-matrix-wrap { display: none; }
+    .fw-mlist { display: flex; flex-direction: column; gap: 6px; }
+    .fw-mrow { display: grid; grid-template-columns: 82px minmax(0, 1fr) 72px; align-items: center; gap: 8px; padding: 8px 10px;
+        border-radius: 9px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); }
+    .fw-mdate { font-size: 12.5px; font-weight: 800; color: #fff; }
+    .fw-mtop { font-size: 12.5px; color: #e4e4ee; min-width: 0; }
+    .fw-mtop b { color: #fff; }
+    .fw-mcum { font-size: 12px; color: #cfd8e3; text-align: left; }
+    html.day-mode .fw-mrow { background: rgba(58,50,36,0.04); border-color: rgba(58,50,36,0.18); }
+    html.day-mode .fw-mdate, html.day-mode .fw-mtop b { color: #1f2937; }
+    html.day-mode .fw-mtop, html.day-mode .fw-mcum { color: #3a3224; }
+}

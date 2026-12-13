@@ -19,6 +19,7 @@
 // key so the proxy works out of the box.
 
 const FRED_KEY = process.env.FRED_API_KEY || 'f568440cde5cb64b20cd92e80292fbac';
+const { getFedWatch } = require('../lib/fedwatch.js');
 const FRED_BASE = 'https://api.stlouisfed.org/fred/series/observations';
 
 function setCors(res) {
@@ -97,6 +98,16 @@ module.exports = async (req, res) => {
     try {
         const q = req.query || {};
         const limit = Math.min(parseInt(q.limit, 10) || 2, 24);
+
+        // ── FedWatch: FOMC decision probabilities from Fed Funds futures (lib/fedwatch.js) ──
+        //   /api/fred?fedwatch=1 → { asOf, effr, target, meetings:[{date, pMove, probs, prevDay, prevWeek…}], regime }
+        if (q.fedwatch) {
+            const out = await getFedWatch(FRED_KEY);
+            // Futures trade all day; 15 min at the edge keeps every page on one shared fetch.
+            res.setHeader('Cache-Control', 's-maxage=900, stale-while-revalidate=3600');
+            res.status(200).json(out);
+            return;
+        }
 
         // ── Economic calendar (US) — REAL upcoming release dates from FRED's release/dates API ──
         if (q.cal) {

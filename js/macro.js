@@ -1035,6 +1035,7 @@ function _renderMacroPage() {
             <h1 class="macro-main-title">אינדיקטורים כלכליים</h1>
         </div>
         <div class="macro-content">
+            <div id="fedWatchSection" class="econ-cal-section fw-section"></div>
             <div id="geoMacroSection" class="geo-macro-section"></div>
             <div id="econCalSection" class="econ-cal-section"></div>
             <div id="macroTabContent">
@@ -1045,6 +1046,8 @@ function _renderMacroPage() {
 
     // Charts need the canvases in the DOM; analysis needs the curve data
     setTimeout(() => { try { _renderYieldCurves(); } catch (e) { /* ignore */ } }, 60);
+    // FedWatch — FOMC decision probabilities + market regime (js/fedwatch-view.js)
+    if (typeof loadFedWatch === 'function') loadFedWatch();
     // Geopolitical + macro-economy updates (loaded async — material items only)
     _loadGeoMacroNews();
     // Economic calendar (CPI/PPI/jobs/rate decisions — US real dates + IL schedule)
@@ -1068,7 +1071,8 @@ function _startMacroAutoRefresh() {
     _macroNewsSlowTimer = setInterval(() => {
         if (!document.getElementById('macroPage')?.classList.contains('active')) return;
         _loadGeoMacroNews(true);
-    }, 5 * 60 * 1000); // geo-news every 5 min
+        if (typeof loadFedWatch === 'function') loadFedWatch();   // edge-cached 15 min — cheap
+    }, 5 * 60 * 1000); // geo-news + FedWatch every 5 min
     _macroDataTimer = setInterval(() => {
         if (!document.getElementById('macroPage')?.classList.contains('active')) return;
         _loadEconCalendar(true);
