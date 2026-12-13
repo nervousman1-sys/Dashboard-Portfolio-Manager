@@ -295,6 +295,8 @@ if (typeof window !== 'undefined') {
 // ========== REFRESH ==========
 
 async function refreshAllPrices() {
+    // Signed out → no portfolios to price and nothing to persist (the 5-min timer outlives logout).
+    if (typeof _hasStoredSession === 'function' && !_hasStoredSession()) return;
     document.getElementById('lastUpdate').textContent = 'מעדכן...';
 
     // Refresh FX rates on manual refresh
@@ -563,8 +565,9 @@ async function init() {
         checkAlerts().then(() => renderAlerts());
     }, 10000);
 
-    // Auto-refresh every 5 minutes
-    setInterval(refreshAllPrices, 300000);
+    // Auto-refresh every 5 minutes — ONE timer per page: init() runs again on every sign-in,
+    // and each run used to stack another interval (two logins → prices refreshed twice per cycle).
+    if (!window._priceRefreshTimer) window._priceRefreshTimer = setInterval(refreshAllPrices, 300000);
 
     // Build ticker DOM then fetch prices (non-blocking, best-effort)
     _renderQWTickers();

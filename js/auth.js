@@ -115,13 +115,23 @@ function renderAuthForm(mode) {
 
 function showAuthError(message) {
     const el = document.getElementById('authError');
+    if (!el) return;
     el.textContent = message;
+    el.classList.remove('info');
     el.classList.add('visible');
+}
+
+// Neutral progress line in the same slot as the error (e.g. "the server is slow, still trying").
+function showAuthNotice(message) {
+    const el = document.getElementById('authError');
+    if (!el) return;
+    el.textContent = message;
+    el.classList.add('visible', 'info');
 }
 
 function hideAuthError() {
     const el = document.getElementById('authError');
-    if (el) el.classList.remove('visible');
+    if (el) el.classList.remove('visible', 'info');
 }
 
 // Race an auth call against a hard timeout so a saturated backend (e.g. the Postgres
@@ -129,18 +139,56 @@ function hideAuthError() {
 // on "מתחבר..." forever. On timeout the user gets a clear, actionable error and the form
 // is re-enabled. If the call resolves LATE (after the timeout), onAuthStateChange(SIGNED_IN)
 // still bootstraps the dashboard — so a late success is never lost.
-function _authWithTimeout(promise, ms = 15000) {
+function _authWithTimeout(promise, ms = AUTH_GIVE_UP_MS) {
     return Promise.race([
         promise,
         new Promise((_, reject) => setTimeout(() => reject(new Error('AUTH_TIMEOUT')), ms))
     ]);
 }
 
-// Human-readable auth error. AUTH_TIMEOUT → "server busy"; a missing client (SDK/CDN failed
-// to load) → "refresh"; anything else → the raw message.
+// Supabase Auth intermittently takes 10–25s to answer while the shared database is saturated
+// (measured Dec 2026: 11s / 23s logins next to a normal ~0.45s). The old hard 15s limit turned
+// those slow-but-successful logins into a "server busy" error — and re-enabled the button, so
+// users fired a second login into the already-busy server. Now: a calm progress line after a
+// few seconds, a single sign-in in flight, one retry on a server-side failure, and a failure
+// is only reported after AUTH_GIVE_UP_MS.
+const AUTH_SLOW_HINT_MS = 6000;
+const AUTH_GIVE_UP_MS = 45000;
+let _authInFlight = false;
+// The server-side revoke still running from logout(). A new sign-in waits for it (briefly), so
+// the old session's revoke can never complete after — and interfere with — the new sign-in.
+let _pendingSignOut = null;
+
+// 5xx / network failures are worth one more try; 4xx (wrong password, unconfirmed email) never are.
+function _isRetryableAuthError(err) {
+    if (!err) return false;
+    if (err.name === 'AuthRetryableFetchError') return true;
+    const s = Number(err.status);
+    return s === 0 || s >= 500;
+}
+
+async function _signInPatiently(email, password) {
+    const first = await supabaseClient.auth.signInWithPassword({ email, password });
+    if (!_isRetryableAuthError(first.error)) return first;
+    console.warn('[Auth] sign-in hit a server error — retrying once:', first.error.message);
+    await new Promise(r => setTimeout(r, 1500));
+    return supabaseClient.auth.signInWithPassword({ email, password });
+}
+
+// User-facing text for an error returned by Supabase Auth (never internal details).
+function _authResultErrorText(error) {
+    if (!error) return '';
+    if (error.message === 'Invalid login credentials') return 'אימייל או סיסמה שגויים';
+    if (error.code === 'email_not_confirmed' || /not confirmed/i.test(error.message || '')) return 'האימייל עדיין לא אומת — בדוק את תיבת הדואר שלך';
+    if (_isRetryableAuthError(error)) return 'השרת עמוס כרגע — נסה שוב בעוד רגע.';
+    return error.message || 'ההתחברות נכשלה — נסה שוב.';
+}
+
+// Human-readable error for a thrown exception. AUTH_TIMEOUT → "the server didn't answer";
+// anything else → a generic connection message (the raw text goes to the console only).
 function _authErrorText(e) {
-    if (e && e.message === 'AUTH_TIMEOUT') return 'השרת עמוס כרגע וההתחברות נתקעה — נסה שוב בעוד רגע.';
-    return 'שגיאת חיבור לשרת: ' + ((e && e.message) || e);
+    if (e && e.message === 'AUTH_TIMEOUT') return 'השרת לא הגיב בזמן — נסה שוב בעוד רגע. אם ההתחברות תושלם ברקע, המערכת תיכנס אוטומטית.';
+    return 'אין חיבור לשרת ההזדהות — בדוק את החיבור לאינטרנט ונסה שוב.';
 }
 
 // ========== GOOGLE LOGIN (Supabase OAuth) ==========
@@ -183,19 +231,23 @@ async function handleLogin() {
     const password = document.getElementById('authPassword').value;
     const btn = document.getElementById('authSubmitBtn');
 
+    if (_authInFlight) return;   // a sign-in is already on its way — never stack a second one
     hideAuthError();
     if (!email || !password) { showAuthError('נא למלא את כל השדות'); return; }
     if (!supabaseClient) { showAuthError('שירות ההזדהות לא נטען. רענן את הדף (Ctrl+Shift+R) ונסה שוב.'); return; }
 
+    _authInFlight = true;
     btn.disabled = true;
     btn.textContent = 'מתחבר...';
+    const slowHint = setTimeout(() => showAuthNotice('השרת איטי כרגע — ממשיכים לנסות להתחבר, אין צורך ללחוץ שוב.'), AUTH_SLOW_HINT_MS);
 
     try {
-        const { data, error } = await _authWithTimeout(supabaseClient.auth.signInWithPassword({ email, password }));
+        if (_pendingSignOut) await Promise.race([_pendingSignOut, new Promise(r => setTimeout(r, 8000))]);
+        const { data, error } = await _authWithTimeout(_signInPatiently(email, password));
 
         if (error) {
-            showAuthError(error.message === 'Invalid login credentials'
-                ? 'אימייל או סיסמה שגויים' : error.message);
+            console.warn('[Auth] sign-in failed:', error.status, error.message);
+            showAuthError(_authResultErrorText(error));
             btn.disabled = false;
             btn.textContent = 'התחבר';
             return;
@@ -203,12 +255,17 @@ async function handleLogin() {
 
         saveToken(data.session.access_token);
         saveUser({ id: data.user.id, username: data.user.user_metadata?.username || data.user.email });
-        onAuthSuccess();
+        // signInWithPassword already fired SIGNED_IN, and its listener (supabase-config.js) has
+        // scheduled the dashboard boot. Booting here as well ran init() twice on every login.
+        if (!window._dashboardBooted) onAuthSuccess();
     } catch (e) {
         console.error('Login error:', e);
         showAuthError(_authErrorText(e));
         btn.disabled = false;
         btn.textContent = 'התחבר';
+    } finally {
+        clearTimeout(slowHint);
+        _authInFlight = false;
     }
 }
 
@@ -255,7 +312,7 @@ async function handleRegister() {
         saveToken(data.session.access_token);
         saveUser({ id: data.user.id, username });
 
-        onAuthSuccess();
+        if (!window._dashboardBooted) onAuthSuccess();   // SIGNED_IN's listener may already have booted
     } catch (e) {
         showAuthError(_authErrorText(e));
         btn.disabled = false;
@@ -343,12 +400,31 @@ function clearAllAppData() {
 
 // ========== LOGOUT ==========
 
+// Signs out THIS device. scope 'local': supabase-js removes the session from storage BEFORE it
+// calls the server (which then only revokes this device's refresh token), so logging out is
+// instant even while Auth is slow. The previous 'global' scope (1) waited on the server first —
+// ~10s during load spikes, (2) when that call failed it left the session in storage, so the
+// login screen showed but a refresh logged the user straight back in, and (3) revoked the
+// user's sessions on every OTHER device, so logging out of the website also kicked the app out.
+let _loggingOut = false;
 async function logout() {
-    await supabaseClient.auth.signOut({ scope: 'global' });
-    clearToken();
-    clearAllAppData();
-    showLoginForm();
-    updateUserDisplay();
+    if (_loggingOut) return;
+    _loggingOut = true;
+    try {
+        if (supabaseClient) {
+            const req = supabaseClient.auth.signOut({ scope: 'local' })
+                .catch(e => console.warn('[Auth] sign-out request failed (local session already cleared):', e && e.message));
+            _pendingSignOut = req.finally(() => { _pendingSignOut = null; });
+            // The local removal is immediate; don't hold the UI for the server round-trip.
+            await Promise.race([req, new Promise(r => setTimeout(r, 1500))]);
+        }
+    } finally {
+        clearToken();
+        clearAllAppData();
+        showLoginForm();
+        updateUserDisplay();
+        _loggingOut = false;
+    }
 }
 
 // ========== USER DISPLAY ==========

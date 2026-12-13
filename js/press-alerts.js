@@ -55,6 +55,7 @@ if (typeof window !== 'undefined') window._prMount = _prMount;
 // Heartbeat of the 24/7 SEC press-agent → header line "נסרק לפני X דק׳ · …" so the user can SEE it's live.
 async function _prLoadStatus() {
     if (typeof supabaseClient === 'undefined' || !supabaseClient) return;
+    if (!supabaseConnected || document.hidden) return;   // signed out / app in background
     try {
         const { data } = await supabaseClient.from('agent_status').select('*').eq('agent', 'press').maybeSingle();
         const sub = document.querySelector('#tab-pressreleases .pa-live-sub');

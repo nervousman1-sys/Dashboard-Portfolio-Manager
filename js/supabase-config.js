@@ -128,7 +128,16 @@ if (supabaseClient) {
             localStorage.removeItem('authToken');
             localStorage.removeItem('authUser');
             window._dashboardBooted = false;
+            // No user any more → stop talking to the DB. The background pollers (prices, alerts,
+            // strategies, macro) gate on supabaseConnected; without this they kept querying as an
+            // anonymous client after logout (401/406s) — load on the same database that makes
+            // logins slow. Realtime channels would otherwise keep retrying too.
+            supabaseConnected = false;
+            try { supabaseClient.removeAllChannels(); } catch (e) { /* no channels */ }
             if (typeof clearAllAppData === 'function') clearAllAppData();
+            // A sign-out the user did NOT start (session revoked/expired mid-use, e.g. after a
+            // password change) used to leave an empty dashboard with no way to sign in again.
+            if (typeof showLoginForm === 'function' && !(typeof _loggingOut !== 'undefined' && _loggingOut)) showLoginForm();
             if (typeof updateUserDisplay === 'function') updateUserDisplay();
             else {
                 const ua = document.getElementById('userArea');
@@ -140,6 +149,15 @@ if (supabaseClient) {
 
 // Connection status flag
 let supabaseConnected = false;
+
+// Does THIS device hold a Supabase session? Reads supabase-js's own storage key (the source of
+// truth — the legacy 'authToken' copy can be missing, e.g. after a full-storage write failure).
+// Synchronous and network-free. If storage itself is unavailable, don't block anything.
+const _SB_STORAGE_KEY = 'sb-' + new URL(SUPABASE_URL).hostname.split('.')[0] + '-auth-token';
+function _hasStoredSession() {
+    try { return !!localStorage.getItem(_SB_STORAGE_KEY); } catch (e) { return true; }
+}
+if (typeof window !== 'undefined') window._hasStoredSession = _hasStoredSession;
 
 // Test Supabase connection
 async function checkSupabaseConnection() {
@@ -155,6 +173,11 @@ async function checkSupabaseConnection() {
         // Instead, trust that if we have a valid session/token, Supabase is reachable.
         // The actual supaFetchClients() call will fail gracefully if DB is down.
         if (!supabaseClient) {
+            supabaseConnected = false;
+            return false;
+        }
+        // Signed out on this device → nothing to read or write (RLS would reject it anyway).
+        if (!_hasStoredSession()) {
             supabaseConnected = false;
             return false;
         }

@@ -141,6 +141,8 @@ function closeTradingAgentPage() {
 async function _taLoadServerStatus() {
     const el = document.getElementById('taSrvStatus'); const dot = document.getElementById('taMonDot');
     if (!el || typeof supabaseClient === 'undefined' || !supabaseClient) return;
+    // This 60s timer outlives the page and the session — skip while signed out or hidden.
+    if (!supabaseConnected || document.hidden) return;
     try {
         const { data } = await supabaseClient.from('agent_status').select('last_run, last_result').eq('agent', 'strategy').maybeSingle();
         if (data && data.last_run) {

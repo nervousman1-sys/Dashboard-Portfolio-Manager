@@ -758,6 +758,9 @@ async function supaRemoveHolding(clientId, holdingId) {
 // ========== RECALCULATE CLIENT TOTALS ==========
 
 async function supaRecalcClient(clientId) {
+    // A recalc cycle still running when the user logs out must stop here — as an anonymous
+    // client the reads come back empty (406) and the totals would be computed from nothing.
+    if (!supabaseConnected) return;
     // Fetch holdings + portfolio cash in parallel (2 queries instead of sequential)
     const [holdingsRes, portfolioRes] = await Promise.all([
         supabaseClient.from('holdings').select('*').eq('portfolio_id', clientId),

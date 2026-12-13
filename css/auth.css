@@ -180,6 +180,13 @@
     display: block;
 }
 
+/* Progress, not failure — e.g. "the server is slow, still trying" while a sign-in is in flight. */
+.auth-error.info {
+    background: rgba(0, 229, 255, 0.08);
+    border-color: rgba(0, 229, 255, 0.28);
+    color: var(--accent-blue);
+}
+
 /* Logout button in header */
 .logout-btn {
     background: transparent;
