@@ -171,6 +171,7 @@ function _fwRegimeHtml(d, next) {
                 ${chip('מגמת S&P 500', trendTxt, g.spyVs200Pct != null ? `${_FW_LRM}${g.spyVs200Pct > 0 ? '+' : ''}${g.spyVs200Pct.toFixed(1)}%${_FW_LRM} מול ממוצע 200 יום` : '', trend ? 'fw-' + trend : '')}
             </div>
             <ul class="fw-notes">${notes.map(n => `<li>${n}</li>`).join('')}</ul>
+            <button type="button" class="fw-to-options" onclick="navigateTo('options')">אסטרטגיות אופציות שמתאימות למצב הזה</button>
         </div>`;
 }
 

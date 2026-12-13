@@ -915,6 +915,7 @@ const _VIEW_PAGES = [
     { view: 'stresstest', id: 'stressTestPage', open: () => typeof openStressTestPage === 'function' && openStressTestPage(), close: () => typeof closeStressTestPage === 'function' && closeStressTestPage() },
     { view: 'correlation', id: 'correlationPage', open: () => typeof openCorrelationPage === 'function' && openCorrelationPage(), close: () => typeof closeCorrelationPage === 'function' && closeCorrelationPage() },
     { view: 'tradingagent', id: 'tradingAgentPage', open: () => typeof openTradingAgentPage === 'function' && openTradingAgentPage(), close: () => typeof closeTradingAgentPage === 'function' && closeTradingAgentPage() },
+    { view: 'options', id: 'optionsPage', open: () => typeof openOptionsPage === 'function' && openOptionsPage(), close: () => typeof closeOptionsPage === 'function' && closeOptionsPage() },
 ];
 const _isPageOpen = (id) => !!document.getElementById(id)?.classList.contains('active');
 

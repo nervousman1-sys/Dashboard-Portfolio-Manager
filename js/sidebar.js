@@ -68,6 +68,7 @@ function navigateTo(section) {
     if (section !== 'stresstest') { const _st = document.getElementById('stressTestPage'); if (_st && _st.classList.contains('active') && typeof closeStressTestPage === 'function') closeStressTestPage(); }
     if (section !== 'correlation') { const _cp = document.getElementById('correlationPage'); if (_cp && _cp.classList.contains('active') && typeof closeCorrelationPage === 'function') closeCorrelationPage(); }
     if (section !== 'tradingagent') { const _ta = document.getElementById('tradingAgentPage'); if (_ta && _ta.classList.contains('active') && typeof closeTradingAgentPage === 'function') closeTradingAgentPage(); }
+    if (section !== 'options') { const _op = document.getElementById('optionsPage'); if (_op && _op.classList.contains('active') && typeof closeOptionsPage === 'function') closeOptionsPage(); }
 
     // Determine if we need to close overlay pages first
     const macroPage = document.getElementById('macroPage');
@@ -261,6 +262,17 @@ function navigateTo(section) {
             closeTechIfOpen();
             closeRepIfOpen();
             if (typeof openTradingAgentPage === 'function') openTradingAgentPage();
+            break;
+
+        case 'options':
+            // Open the Options & Strategies Hub
+            if (macroIsActive && typeof closeMacroPage === 'function') closeMacroPage();
+            if (riskIsActive && typeof closeRiskAnalysis === 'function') closeRiskAnalysis();
+            closeBulkIfOpen();
+            closeDnIfOpen();
+            closeTechIfOpen();
+            closeRepIfOpen();
+            if (typeof openOptionsPage === 'function') openOptionsPage();
             break;
 
         default:

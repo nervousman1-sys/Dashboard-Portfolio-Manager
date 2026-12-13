@@ -34,6 +34,7 @@
     <link rel="stylesheet" href="css/lhe.css?v=1.0">
     <link rel="stylesheet" href="css/press-alerts.css?v=1.0">
     <link rel="stylesheet" href="css/stress-test.css?v=5.0">
+    <link rel="stylesheet" href="css/options.css?v=1">
     <!-- Apply the saved theme BEFORE first paint (no flash) -->
     <script>
         try { if (localStorage.getItem('ui_theme') === 'day') document.documentElement.classList.add('day-mode'); } catch (e) { }
@@ -235,6 +236,18 @@
                         </svg>
                     </span>
                     <span class="sidebar-label">סוכן מסחר AI</span>
+                </a>
+                <!-- Options & Strategies Hub -->
+                <a class="sidebar-item" data-nav="options" onclick="navigateTo('options')">
+                    <span class="sidebar-item-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 19h6l6-12h6" />
+                            <path d="M3 7h5l2 4" />
+                            <path d="M14 15l1 4h6" />
+                        </svg>
+                    </span>
+                    <span class="sidebar-label">אופציות ואסטרטגיות</span>
                 </a>
 
                 <a class="sidebar-item" data-nav="scanneragent" onclick="navigateTo('scanneragent')">
@@ -483,6 +496,7 @@
             <div class="riskmodel-page" id="stressTestPage"></div>
             <div class="riskmodel-page" id="correlationPage"></div>
             <div class="riskmodel-page" id="tradingAgentPage"></div>
+            <div class="riskmodel-page" id="optionsPage"></div>
 
             <!-- ═══ 6-Card Summary ═══ -->
             <div class="summary-bar" id="summaryBar"></div>
@@ -746,6 +760,8 @@
     <script defer src="js/stress-test.js?v=484"></script>
     <script defer src="js/correlation.js?v=13"></script>
     <script defer src="js/trading-agent.js?v=25"></script>
+    <script defer src="js/options-math.js?v=1"></script>
+    <script defer src="js/options-hub.js?v=1"></script>
     <script defer src="js/stock-alerts.js?v=4"></script>
     <script defer src="js/sidebar.js?v=484"></script>
     <script defer src="js/auth.js?v=485"></script>

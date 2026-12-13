@@ -374,6 +374,29 @@ module.exports = async (req, res) => {
     try {
         const mode = req.query.mode || 'tickers';
 
+        // mode=options / mode=optscan — Options & Strategies Hub (lib/options-data.js).
+        //   options&symbol=AAPL[&date=<expiry epoch>][&r=0.041] → one expiration's chain + vol + valuation
+        //   optscan&symbols=A,B,C (≤12)[&r=]                       → per-underlying IV vs realized vol scan
+        if (mode === 'options' || mode === 'optscan') {
+            const od = require('../lib/options-data.js');
+            const r = Math.min(0.2, Math.max(0, parseFloat(req.query.r) || 0.04));
+            const okSym = (s) => /^[A-Z0-9.^=-]{1,12}$/.test(s);
+            if (mode === 'options') {
+                const sym = String(req.query.symbol || '').toUpperCase().trim();
+                if (!okSym(sym)) { res.status(400).json({ error: 'bad symbol' }); return; }
+                const out = await od.chain(sym, { r, date: parseInt(req.query.date, 10) || null, days: parseInt(req.query.days, 10) || null });
+                res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=900');
+                res.status(200).json(out);
+                return;
+            }
+            const syms = [...new Set(String(req.query.symbols || '').split(',').map(s => s.trim().toUpperCase()).filter(okSym))].slice(0, 12);
+            if (!syms.length) { res.status(400).json({ error: 'no symbols' }); return; }
+            const results = await od.scan(syms, { r });
+            res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=1800');
+            res.status(200).json({ results, r });
+            return;
+        }
+
         // mode=report — financial-statement report (delegated to shared lib so it
         // doesn't need its own serverless function; the project is at the 12-fn cap).
         if (mode === 'report') {
