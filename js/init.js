@@ -926,7 +926,9 @@ const _isPageOpen = (id) => !!document.getElementById(id)?.classList.contains('a
 let _suppressURLWrites = false;
 if (typeof window !== 'undefined') window._navSuppressURL = (v) => { _suppressURLWrites = !!v; };
 
-function updateURLState(params) {
+// opts.replace: swap the current entry instead of adding one (navigating out of the phone's sidebar
+// drawer, whose own entry would otherwise cost the user an extra Back press).
+function updateURLState(params, opts) {
     if (_restoringView || _suppressURLWrites) return; // navigating/restoring — keep the URL as the source of truth
     const url = new URL(window.location);
     url.searchParams.delete('view');
@@ -941,11 +943,16 @@ function updateURLState(params) {
         }
     });
 
-    // pushState creates a history entry — back button returns to previous state
-    history.pushState({ finextium: true, ...params }, '', url);
+    // pushState creates a history entry — back button returns to previous state.
+    // Same URL as the current app entry → replace, so Back never lands on a duplicate that "does nothing"
+    // (mobile overlay entries are left alone — they're what Back closes first).
+    const st = history.state;
+    const sameAppEntry = url.href === window.location.href && (!st || !st.finxOverlay);
+    if ((opts && opts.replace) || sameAppEntry) history.replaceState({ finextium: true, ...params }, '', url);
+    else history.pushState({ finextium: true, ...params }, '', url);
 }
 
-function clearURLState() {
+function clearURLState(opts) {
     if (_restoringView || _suppressURLWrites) return;
     const url = new URL(window.location);
     url.searchParams.delete('view');
@@ -953,7 +960,8 @@ function clearURLState() {
     url.searchParams.delete('tab');
     url.searchParams.delete('mkt');
     url.searchParams.delete('sym');
-    history.pushState({ finextium: true, dashboard: true }, '', url);
+    if (opts && opts.replace) history.replaceState({ finextium: true, dashboard: true }, '', url);
+    else history.pushState({ finextium: true, dashboard: true }, '', url);
 }
 
 // Single source of truth: make the visible UI match the current URL. Used for the
@@ -1001,6 +1009,10 @@ function syncViewToURL() {
         // state with the URL so Back/Forward move between the company and the list.
         if (view === 'reports' && _isPageOpen('reportsPage') && typeof _repSyncToURL === 'function') {
             _repSyncToURL();
+        }
+        // Options hub: Back/Forward between its tabs (scanner / strategies / builder / book).
+        if (view === 'options' && _isPageOpen('optionsPage') && typeof _ohSyncToURL === 'function') {
+            _ohSyncToURL();
         }
     } catch (e) {
         console.warn('[Nav] syncViewToURL failed:', e.message);

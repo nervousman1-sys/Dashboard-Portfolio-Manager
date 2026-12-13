@@ -225,3 +225,10 @@ html.day-mode .oh-greeks-all { border-color: rgba(58,50,36,0.22); background: rg
     .oh-scard-act .oh-tv-btn { flex: 1; justify-content: center; height: 36px; }
     .oh-gtable .oh-gunit { min-width: 150px; }
 }
+
+/* "Open this strategy in TradingView" — the card's primary outbound action */
+.oh-tv-strat { border-color: rgba(0,229,255,0.45); color: #a5f3fc; font-weight: 700; }
+.oh-tv-strat:hover { background: rgba(0,229,255,0.12); color: #e6fdff; }
+.oh-actions .oh-tv-btn:focus-visible { outline: 2px solid #00e5ff; outline-offset: 2px; }
+html.day-mode .oh-tv-strat { color: #0e7490; border-color: rgba(8,145,178,0.5); }
+@media (max-width: 768px) { .oh-actions .oh-tv-btn { flex: 1 1 100%; justify-content: center; height: 36px; } }

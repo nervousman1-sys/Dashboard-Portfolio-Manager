@@ -59,6 +59,15 @@ function _closeMobileSidebar() {
 // ── Navigate to a section ──
 // Maps sidebar buttons to existing view-toggling logic.
 function navigateTo(section) {
+    // Opened from the phone's sidebar drawer? That drawer pushed its own history entry (mobile-modals);
+    // the target then REPLACES it, so one Back returns to the previous page (not a dead press first).
+    const _fromDrawer = !!document.querySelector('.sidebar.mobile-open') && !!(history.state && history.state.finxOverlay);
+    // Suppress per-page history writes for the WHOLE navigation — including closing the page we're
+    // leaving. Those close helpers call clearURLState(), which used to push an intermediate
+    // "dashboard" entry before this flag was set, so Back from the new page landed on the dashboard
+    // instead of the page you were actually on.
+    if (typeof window !== 'undefined' && typeof window._navSuppressURL === 'function') window._navSuppressURL(true);
+    try {
     // Close mobile sidebar first (if open)
     _closeMobileSidebar();
     // Decision Core is a routed page — close it when navigating elsewhere.
@@ -85,11 +94,6 @@ function navigateTo(section) {
     const repPage = document.getElementById('reportsPage');
     const closeRepIfOpen = () => { if (repPage && repPage.classList.contains('active') && typeof closeReportsPage === 'function') closeReportsPage(); };
 
-    // Suppress per-page history writes during the close+open so this navigation
-    // produces a SINGLE history entry (the target) — Back then returns to the page
-    // you were actually on before, not an intermediate "dashboard".
-    if (typeof window !== 'undefined' && typeof window._navSuppressURL === 'function') window._navSuppressURL(true);
-    try {
     switch (section) {
         case 'dashboard':
         case 'portfolio':
@@ -284,9 +288,11 @@ function navigateTo(section) {
 
     // Push exactly one history entry for this navigation.
     if (section === 'dashboard' || section === 'portfolio') {
-        if (typeof clearURLState === 'function') clearURLState();
+        if (typeof clearURLState === 'function') clearURLState({ replace: _fromDrawer });
     } else if (typeof updateURLState === 'function') {
-        updateURLState({ view: section });
+        // Pages with their own sub-state (the options hub's tab/symbol) name it in the same entry.
+        const params = section === 'options' && typeof _ohUrlParams === 'function' ? _ohUrlParams() : { view: section };
+        updateURLState(params, { replace: _fromDrawer });
     }
 
     // Update active states

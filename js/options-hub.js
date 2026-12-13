@@ -25,12 +25,77 @@ const OH_DIR_HE = { bull: 'שורי', bear: 'דובי', neutral: 'ניטרלי',
 const OH_IV_HE = { cheap: 'זולות', fair: 'מתומחרות הוגן', rich: 'יקרות' };
 
 // TradingView. Verified formats: a contract page is /symbols/OPRA-<root><yymmdd><C|P><strike>/ with the
-// strike as written ("340.0", "292.5", "2.67" — "340" alone is a 404); the chain is /options/?symbol=.
+// strike as written ("340.0", "292.5", "2.67" — "340" alone is a 404); the chain is /options/chain/?symbol=
+// (plain /options/?symbol= drops the symbol and lands on ES futures).
 // Exchange prefixes only for the Yahoo codes verified to map; any other listing resolves by symbol alone.
 const OH_TV_EXCH = { NMS: 'NASDAQ', NGM: 'NASDAQ', NCM: 'NASDAQ', NAS: 'NASDAQ', NYQ: 'NYSE', PCX: 'AMEX', ASE: 'AMEX' };
 function _ohTvChain(symbol, exch) {
     const ex = OH_TV_EXCH[exch];
-    return `https://www.tradingview.com/options/?symbol=${encodeURIComponent(ex ? ex + ':' + symbol : symbol)}`;
+    return `https://www.tradingview.com/options/chain/?symbol=${encodeURIComponent(ex ? ex + ':' + symbol : symbol)}`;
+}
+// TradingView's strategy builder opened with the SAME strategy already built: template + option series
+// (EXCH:SYM;ROOT;YYYYMMDD) + base strike + strike-INDEX offsets (width / center) + size. TradingView places
+// each template's legs at fixed offsets in the series' strike list (verified against its builder):
+//   long/short call|put, straddle: base · bull call / bear call: base, base+width · bear put / bull put: base, base−width
+//   covered call / protective put: base + 100 shares per contract · short iron condor: base∓center, base∓(center+width)
+// Returns null when the legs aren't one of these shapes exactly (custom mixes, unequal sizes, missing strikes) —
+// callers then link the chain instead, so a link never shows a different strategy than ours.
+function _ohStrikeList(ch) {
+    return [...new Set([...(ch.calls || []), ...(ch.puts || [])].map(c => c.k))].sort((a, b) => a - b);
+}
+function _ohTvStrategy(symbol, exch, legs, strikes, sizeMul) {
+    const ex = OH_TV_EXCH[exch];
+    if (!ex || !Array.isArray(strikes) || !strikes.length) return null;
+    const opt = (legs || []).filter(l => l.kind !== 'stock'), stock = (legs || []).filter(l => l.kind === 'stock');
+    if (!opt.length || opt.length > 4 || stock.length > 1) return null;
+    const occ = opt.map(l => /^([A-Z0-9]+?)(\d{6})([CP])(\d{8})$/.exec(String(l.cs || '')));
+    if (occ.some(m => !m) || occ.some(m => m[1] !== occ[0][1] || m[2] !== occ[0][2])) return null;   // one series
+    const q = opt[0].qty;
+    if (opt.some(l => l.qty !== q)) return null;
+    const ix = opt.map(l => strikes.indexOf(l.strike));
+    if (ix.some(i => i < 0)) return null;
+    const C = (l) => l.kind === 'call', P = (l) => l.kind === 'put', B = (l) => l.side > 0, S = (l) => l.side < 0;
+    let tpl = null, base = null, p = {};
+    if (stock.length) {   // stock + one option: 100 shares per contract, long stock
+        const st = stock[0], o = opt[0];
+        if (opt.length !== 1 || st.side <= 0 || st.qty !== 100 * q) return null;
+        if (C(o) && S(o)) tpl = 'covered-call'; else if (P(o) && B(o)) tpl = 'protective-put'; else return null;
+        base = ix[0];
+    } else if (opt.length === 1) {
+        const o = opt[0];
+        tpl = (B(o) ? 'long-' : 'short-') + (C(o) ? 'call' : 'put'); base = ix[0];
+    } else if (opt.length === 2) {
+        const [a, b] = opt, [ia, ib] = ix;
+        if (a.kind === b.kind && a.side !== b.side) {
+            const buy = B(a) ? 0 : 1, sell = 1 - buy, iB = ix[buy], iS = ix[sell];
+            if (C(a) && iS > iB) { tpl = 'bull-call-spread'; base = iB; p.width = iS - iB; }
+            else if (C(a) && iB > iS) { tpl = 'bear-call-spread'; base = iS; p.width = iB - iS; }
+            else if (P(a) && iB > iS) { tpl = 'bear-put-spread'; base = iB; p.width = iB - iS; }
+            else if (P(a) && iS > iB) { tpl = 'bull-put-spread'; base = iS; p.width = iS - iB; }
+            else return null;
+        } else if (a.kind !== b.kind && B(a) && B(b) && ia === ib) { tpl = 'long-straddle'; base = ia; }
+        else return null;
+    } else if (opt.length === 4) {   // short iron condor, symmetric in strike-index space
+        const o = opt.map((l, i) => ({ l, i: ix[i] })).sort((x, y) => x.i - y.i);
+        const [lp, sp, sc, lc] = o;
+        if (!(P(lp.l) && B(lp.l) && P(sp.l) && S(sp.l) && C(sc.l) && S(sc.l) && C(lc.l) && B(lc.l))) return null;
+        const w = sp.i - lp.i, c2 = sc.i - sp.i;
+        if (w < 1 || lc.i - sc.i !== w || c2 < 2 || c2 % 2) return null;
+        tpl = 'short-iron-condor'; base = sp.i + c2 / 2; p.center = c2 / 2; p.width = w;
+    } else return null;
+    if (p.width != null && p.width < 1) return null;
+    const m = occ[0], series = `${ex}:${symbol};${m[1]};20${m[2]}`;
+    const qs = new URLSearchParams({ symbol: `${ex}:${symbol}`, template: tpl, series, strike: String(strikes[base]), size: String(Math.max(1, q * (sizeMul || 1))) });
+    if (p.width != null) qs.set('width', String(p.width));
+    if (p.center != null) qs.set('center', String(p.center));
+    return `https://www.tradingview.com/options/strategies/handbook/?${qs.toString()}`;
+}
+// Card action: open THIS strategy, already built, in TradingView. A custom mix TradingView has no template for
+// opens the chain instead (and says so) — never a different strategy than the card shows.
+function _ohTvStratBtn(s) {
+    const url = _ohTvStrategy(s.symbol, s.exch, s.legs, s.strikes, 1);
+    if (url) return `<a class="oh-tv-btn oh-tv-strat" href="${_ohEsc(url)}" target="_blank" rel="noopener noreferrer" title="נפתח בבונה האסטרטגיות של TradingView עם אותה פקיעה, אותם מחירי מימוש ואותה כמות">פתח את האסטרטגיה ב-TradingView ↗</a>`;
+    return `<a class="oh-tv-btn" href="${_ohEsc(_ohTvChain(s.symbol, s.exch))}" target="_blank" rel="noopener noreferrer" title="לשילוב רגליים מותאם אין תבנית מוכנה ב-TradingView — נפתחת שרשרת האופציות">שרשרת האופציות ב-TradingView ↗</a>`;
 }
 function _ohTvContract(cs) {   // OCC "AAPL270115C00340000" → TradingView "OPRA-AAPL270115C340.0"
     const m = /^([A-Z0-9]+?)(\d{6})([CP])(\d{8})$/.exec(String(cs || ''));
@@ -128,7 +193,15 @@ function openOptionsPage() {
     const psh = document.querySelector('.portfolio-section-header'); if (psh) psh.style.display = 'none';
     page.classList.add('active');
     if (typeof _setActiveNav === 'function') _setActiveNav('options');
-    if (typeof updateURLState === 'function') updateURLState({ view: 'options' });
+    // Opened from a URL (refresh, Back/Forward, deep link) → land on the tab + symbol it names.
+    const q = new URLSearchParams(location.search);
+    if (q.get('view') === 'options') {
+        const tab = q.get('tab'), sym = _ohCleanSym(q.get('sym'));
+        _ohTab = ['scan', 'ideas', 'builder', 'book'].includes(tab) ? tab : 'scan';
+        if (_ohTab === 'builder' && sym && sym !== _ohBuilder.symbol) { _ohBuilder.symbol = sym; _ohBuilder.chain = null; _ohBuilder.legs = []; }
+        if (_ohTab === 'ideas') _ohIdeasFocus = sym;
+    }
+    if (typeof updateURLState === 'function') updateURLState(_ohUrlParams());
     _ohRenderShell();
     _ohLoadRegime();
     _ohRenderTab();
@@ -168,10 +241,31 @@ function _ohRenderShell() {
 function ohSetTab(t) {
     _ohTab = t;
     document.querySelectorAll('#optionsPage .oh-tabs .tech-mkt-btn').forEach(b => b.classList.toggle('active', (b.getAttribute('onclick') || '').includes(`'${t}'`)));
+    // One history entry per tab (with the builder's / focused symbol) so the browser's Back steps
+    // through the tabs you visited and a refresh lands on the same tab. No-op while the router restores.
+    if (typeof updateURLState === 'function') updateURLState(_ohUrlParams());
     _ohRenderTab();
+}
+// A ticker from the URL — anything that isn't a plain symbol is ignored.
+function _ohCleanSym(v) { const x = String(v || '').trim().toUpperCase(); return /^[A-Z][A-Z0-9.\-]{0,11}$/.test(x) ? x : null; }
+function _ohUrlParams() {
+    const t = _ohTab;
+    const sym = t === 'builder' ? (_ohBuilder.symbol || null) : t === 'ideas' ? (_ohIdeasFocus || null) : null;
+    return { view: 'options', tab: t === 'scan' ? null : t, sym };
+}
+// Router hook (init.js syncViewToURL): the page is already open and Back/Forward changed tab/sym.
+function _ohSyncToURL() {
+    const q = new URLSearchParams(location.search);
+    const tab = ['scan', 'ideas', 'builder', 'book'].includes(q.get('tab')) ? q.get('tab') : 'scan';
+    const sym = _ohCleanSym(q.get('sym'));
+    let changed = tab !== _ohTab;
+    if (tab === 'builder' && sym && sym !== _ohBuilder.symbol) { _ohBuilder.symbol = sym; _ohBuilder.chain = null; _ohBuilder.legs = []; changed = true; }
+    if (tab === 'ideas' && sym !== _ohIdeasFocus) { _ohIdeasFocus = sym; changed = true; }
+    if (changed) ohSetTab(tab);
 }
 function _ohRenderTab() {
     Object.keys(_ohCharts).forEach(_ohDestroyChart);
+    if (!_ohBody()) return;   // page was closed
     if (_ohTab === 'scan') _ohRenderScan();
     else if (_ohTab === 'ideas') _ohRenderIdeas();
     else if (_ohTab === 'builder') _ohRenderBuilder();
@@ -409,7 +503,21 @@ function _ohBuildLegs(tpl, ch) {
         case 'iron_condor': {
             const sp = _ohPick(ch, 'put', 0.2), sc = _ohPick(ch, 'call', 0.2);
             const lp = sp && _ohPick(ch, 'put', 0.1, { below: sp.k }), lc = sc && _ohPick(ch, 'call', 0.1, { above: sc.k });
-            if (sp && sc && lp && lc && sp.k < sc.k) L.push(_ohLeg(lp, 1), _ohLeg(sp, -1), _ohLeg(sc, -1), _ohLeg(lc, 1));
+            if (!(sp && sc && lp && lc && sp.k < sc.k)) break;
+            // Same distances, made symmetric in strike-index space around the at-the-money strike — the shape
+            // TradingView's iron-condor template builds, so "open in TradingView" shows these exact four
+            // contracts. If a symmetric contract is missing/illiquid, keep the delta picks as they are.
+            const K = _ohStrikeList(ch);
+            const ok = (c) => c && c.mid > 0 && c.iv && (c.spreadPct == null || c.spreadPct <= 0.35);
+            const at = (arr, k) => arr.find(c => c.k === k && ok(c));
+            const a = K.reduce((bi, k, i) => (Math.abs(k - S) < Math.abs(K[bi] - S) ? i : bi), 0);
+            const ip = K.indexOf(sp.k), ic = K.indexOf(sc.k);
+            const cen = Math.max(1, Math.round((ic - ip) / 2));
+            const wid = Math.max(1, Math.round(((ip - K.indexOf(lp.k)) + (K.indexOf(lc.k) - ic)) / 2));
+            const q = [a - cen - wid, a - cen, a + cen, a + cen + wid];
+            const sym = q.every(i => i >= 0 && i < K.length) ? [at(ch.puts, K[q[0]]), at(ch.puts, K[q[1]]), at(ch.calls, K[q[2]]), at(ch.calls, K[q[3]])] : [];
+            if (sym.length === 4 && sym.every(Boolean) && K[q[1]] < S && K[q[2]] > S) L.push(_ohLeg(sym[0], 1), _ohLeg(sym[1], -1), _ohLeg(sym[2], -1), _ohLeg(sym[3], 1));
+            else L.push(_ohLeg(lp, 1), _ohLeg(sp, -1), _ohLeg(sc, -1), _ohLeg(lc, 1));
             break;
         }
         case 'long_straddle': { const c = atm('call'); const p = c && (ch.puts.find(x => x.k === c.k && x.mid > 0 && x.iv)); if (c && p) L.push(_ohLeg(c, 1), _ohLeg(p, 1)); break; }
@@ -425,7 +533,7 @@ function _ohPrice(symbol, tpl, legs, ch, extra) {
     const g = M.strategyGreeks(legs, ch.price, ch.T, ch.r || _ohR(), 0);
     const collateral = tpl === 'cash_secured_put' ? legs[0].strike * 100 : null;
     const id = 'ohs' + (++_ohStratSeq);
-    _ohStrats[id] = Object.assign({ id, symbol, tpl, legs, expiry: ch.expiry, expiryEpoch: ch.expiryEpoch, dte: ch.dte, T: ch.T, spot: ch.price, r: ch.r || _ohR(), sigma, a, g, collateral, exch: (ch.val || {}).exchange }, extra || {});
+    _ohStrats[id] = Object.assign({ id, symbol, tpl, legs, expiry: ch.expiry, expiryEpoch: ch.expiryEpoch, dte: ch.dte, T: ch.T, spot: ch.price, r: ch.r || _ohR(), sigma, a, g, collateral, exch: (ch.val || {}).exchange, strikes: _ohStrikeList(ch) }, extra || {});
     return _ohStrats[id];
 }
 
@@ -482,7 +590,7 @@ async function _ohRenderIdeas() {
             } catch (e) { return []; }
         }));
         const flat = cards.flat();
-        const focusNote = _ohIdeasFocus ? `<div class="oh-focus">אסטרטגיות ל-<b>${_ohEsc(_ohIdeasFocus)}</b> ראשונות <button class="oh-link" onclick="_ohIdeasFocus=null;_ohRenderIdeas()">הצג את כל ההמלצות</button></div>` : '';
+        const focusNote = _ohIdeasFocus ? `<div class="oh-focus">אסטרטגיות ל-<b>${_ohEsc(_ohIdeasFocus)}</b> ראשונות <button class="oh-link" onclick="ohIdeasFor(null)">הצג את כל ההמלצות</button></div>` : '';
         body.innerHTML = `<div class="oh-ideas-head">${focusNote}<span class="oh-muted">כל אסטרטגיה בנויה מחוזים אמיתיים בשרשרת (מחיר אמצע), בפקיעה הקרובה ל-35 יום. מצב השוק: ${OH_DIR_HE[_ohTrend() === 'bull' ? 'bull' : _ohTrend() === 'bear' ? 'bear' : 'neutral']}, תנודתיות ${{ low: 'נמוכה', normal: 'רגילה', high: 'גבוהה' }[_ohMarketVol()]}.</span></div>
             <div class="oh-ideas">${flat.length ? flat.map(s => _ohStratCard(s, true)).join('') : '<div class="oh-empty">לא ניתן היה לבנות אסטרטגיות מהשרשראות כרגע.</div>'}</div>`;
         flat.forEach(s => _ohDrawPayoff(s, 'ohc-' + s.id, false));
@@ -520,6 +628,7 @@ function _ohStratCard(s, withBuilderBtn) {
             <button class="oh-btn" onclick="ohPaperOpen('${s.id}')">ביצוע בתיק נייר</button>
             <button class="oh-btn oh-btn-ghost" onclick="ohTicket('${s.id}')">פקודה לברוקר</button>
             ${withBuilderBtn ? `<button class="oh-btn oh-btn-ghost" onclick="ohOpenBuilder('${_ohEsc(s.symbol)}','${s.tpl}')">התאמה בבונה</button>` : ''}
+            ${_ohTvStratBtn(s)}
         </div>
         <div class="oh-panel" id="ohp-${s.id}" hidden></div>
     </div>`;
@@ -568,6 +677,7 @@ function ohOpenBuilder(symbol, tpl) {
 }
 async function _ohRenderBuilder() {
     const b = _ohBuilder;
+    if (!_ohBody()) return;   // left the page while the chain was loading
     const opts = Object.entries(OH_STRATS).map(([k, v]) => `<option value="${k}" ${b.template === k ? 'selected' : ''}>${v.he} — ${v.en}</option>`).join('') + `<option value="custom" ${b.template === 'custom' ? 'selected' : ''}>מותאמת אישית</option>`;
     _ohBody().innerHTML = `
         <div class="oh-card">
@@ -582,7 +692,7 @@ async function _ohRenderBuilder() {
     try {
         if (!b.chain || b.chain.symbol !== b.symbol) {
             b.chain = await _ohChain(b.symbol);
-            if (b.chain.noOptions) { document.getElementById('ohBldOut').innerHTML = `<div class="oh-empty">ל-${_ohEsc(b.symbol)} אין אופציות נסחרות (למשל מניות בת״א).</div>`; return; }
+            if (b.chain.noOptions) { const o = document.getElementById('ohBldOut'); if (o) o.innerHTML = `<div class="oh-empty">ל-${_ohEsc(b.symbol)} אין אופציות נסחרות (למשל מניות בת״א).</div>`; return; }
             b.legs = [];
             _ohRenderBuilder();
             return;
@@ -766,7 +876,7 @@ function _ohBookRow(x) {
     const legs = (x.legs || []).map(l => l.kind === 'stock' ? `${l.side > 0 ? '+' : '−'}${l.qty} מניות` : `<bdi dir="ltr">${l.side > 0 ? '+' : '−'}${l.qty} ${l.kind === 'call' ? 'C' : 'P'}${l.strike}</bdi>`).join(' · ');
     const closedPart = x.status === 'closed' ? `<span class="${x.realized_pnl >= 0 ? 'oh-up' : 'oh-down'}">רווח/הפסד ממומש ${_ohMoney(x.realized_pnl)}</span>` : `<span id="ohm-${x.id}" class="oh-muted">…</span>`;
     return `<div class="oh-brow ${x.status === 'closed' ? 'oh-brow-closed' : ''}">
-        <div class="oh-brow-main"><b>${_ohEsc(x.symbol)}</b> ${meta.he} <bdi dir="ltr" class="oh-strat-en">${meta.en}</bdi> · ${x.quantity}× · פקיעה ${_ohDate(x.expiry)}${pf ? ' · ' + _ohEsc(pf) : ''} · ${_ohTvLink(_ohTvChain(x.symbol), 'TradingView', 'oh-tv-sm')}</div>
+        <div class="oh-brow-main"><b>${_ohEsc(x.symbol)}</b> ${meta.he} <bdi dir="ltr" class="oh-strat-en">${meta.en}</bdi> · ${x.quantity}× · פקיעה ${_ohDate(x.expiry)}${pf ? ' · ' + _ohEsc(pf) : ''} · <span id="ohtv-${x.id}">${_ohTvLink(_ohTvChain(x.symbol), 'TradingView', 'oh-tv-sm')}</span></div>
         <div class="oh-brow-legs">${legs} · נפתח ב-${_ohDate(String(x.opened_at).slice(0, 10))} ב-${_ohMoney(x.open_value * x.quantity)} ${x.open_value >= 0 ? 'עלות' : 'זיכוי'}</div>
         ${x.status === 'open' ? `<div class="oh-brow-greeks" id="ohg-${x.id}"></div>` : ''}
         <div class="oh-brow-pnl">${closedPart}
@@ -813,6 +923,9 @@ async function _ohMarkBook(open) {
                     const g = window.FinxOptMath.strategyGreeks(legsNow, first.price, ch.T, ch.r || _ohR(), 0);
                     gEl.innerHTML = ['delta', 'gamma', 'theta', 'vega', 'rho'].map(k => { const m = OH_GREEKS.find(z => z.k === k); return `<span title="${_ohEsc(m.he + ' — ' + m.unit)}"><b>${m.sym}</b> ${_ohGreekFmt(k, g[k] * x.quantity)}</span>`; }).join('');
                 }
+                // TradingView: the position itself, pre-built in its strategy builder (same series, strikes, size).
+                const tvEl = document.getElementById('ohtv-' + x.id);
+                if (tvEl && ch && !expired) { const u = _ohTvStrategy(sym, (first.val || {}).exchange, x.legs, _ohStrikeList(ch), x.quantity); if (u) tvEl.innerHTML = _ohTvLink(u, 'האסטרטגיה ב-TradingView', 'oh-tv-sm'); }
                 if (btn) btn.disabled = false;
             }
         } catch (e) { rows.forEach(x => { const el = document.getElementById('ohm-' + x.id); if (el) el.textContent = 'התמחור נכשל כרגע'; }); }
