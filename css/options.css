@@ -172,3 +172,56 @@ html.day-mode .oh-earn-in { color: #b45309; }
     html.day-mode .oh-scard-mid { color: #3a3224; }
     html.day-mode .oh-scard-name, html.day-mode .oh-scard-meta { color: #5b5446; }
 }
+
+/* ── TradingView links ── */
+.oh-tv { color: #67e8f9; font-size: 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.oh-tv:hover { color: #a5f3fc; }
+.oh-tv-sm { font-size: 11px; font-weight: 600; margin-inline-start: 4px; }
+.oh-tv-btn { display: inline-flex; align-items: center; height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.18); text-decoration: none; color: #e4e4ee; }
+.oh-tv-btn:hover { background: rgba(255,255,255,0.06); color: #fff; }
+.oh-tv-inline { color: #a7f3d0; text-decoration: underline; text-underline-offset: 2px; }
+.oh-tv:focus-visible, .oh-tv-inline:focus-visible { outline: 2px solid #00e5ff; outline-offset: 2px; border-radius: 4px; }
+.oh-scard-cheap { font-size: 12px; color: #cfd8e3; }
+.oh-scard-cheap .oh-cheap { display: inline; margin-inline-start: 6px; }
+
+/* ── Greeks ── */
+.oh-greeks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.oh-greek { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 4px; border-radius: 8px; background: rgba(0,229,255,0.05); border: 1px solid rgba(0,229,255,0.16); min-width: 0; }
+.oh-greek-sym { font-family: 'Times New Roman', Georgia, serif; font-size: 17px; font-weight: 700; color: #67e8f9; line-height: 1.1; }
+.oh-greek-name { font-size: 10.5px; color: #9fb0c0; }
+.oh-greek b { font-size: 12.5px; color: #fff; white-space: nowrap; }
+.oh-greeks-all { border-radius: 9px; border: 1px solid rgba(255,255,255,0.09); background: rgba(255,255,255,0.02); }
+.oh-greeks-all > summary { cursor: pointer; padding: 8px 10px; font-size: 12.5px; font-weight: 800; color: #e4e4ee; list-style-position: inside; }
+.oh-greeks-all > summary:focus-visible { outline: 2px solid #00e5ff; outline-offset: -2px; border-radius: 8px; }
+.oh-greeks-all[open] > summary { border-bottom: 1px solid rgba(255,255,255,0.08); }
+.oh-greeks-all .oh-muted { display: block; padding: 6px 10px 9px; }
+.oh-gtable-wrap { overflow-x: auto; }
+.oh-gtable { width: 100%; border-collapse: collapse; font-size: 12px; }
+.oh-gtable th, .oh-gtable td { padding: 5px 8px; text-align: start; white-space: nowrap; border-top: 1px solid rgba(255,255,255,0.05); color: #e4e4ee; }
+.oh-gtable thead th { font-size: 11px; font-weight: 800; color: #9fb0c0; background: rgba(255,255,255,0.03); border-top: 0; }
+.oh-gtable tbody th { font-weight: 700; }
+.oh-gtable tbody th .oh-greek-sym { font-size: 14px; margin-inline-end: 3px; }
+.oh-gtable .oh-gtot { font-weight: 800; color: #fff; }
+.oh-gtable .oh-gunit { color: #9fb0c0; font-size: 11px; white-space: normal; min-width: 170px; }
+.oh-gtable tr.oh-gorder td { font-size: 10.5px; font-weight: 800; color: #67e8f9; background: rgba(0,229,255,0.04); padding-top: 4px; padding-bottom: 4px; }
+.oh-brow-greeks { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: #dbe3ec; }
+.oh-brow-greeks:empty { display: none; }
+.oh-brow-greeks b { font-family: 'Times New Roman', Georgia, serif; color: #67e8f9; margin-inline-end: 2px; }
+
+html.day-mode .oh-tv, html.day-mode .oh-greek-sym, html.day-mode .oh-brow-greeks b, html.day-mode .oh-gtable tr.oh-gorder td { color: #0e7490; }
+html.day-mode .oh-tv-btn { color: #3a3224; border-color: rgba(58,50,36,0.3); }
+html.day-mode .oh-tv-inline { color: #047857; }
+html.day-mode .oh-greek { background: rgba(8,145,178,0.06); border-color: rgba(8,145,178,0.25); }
+html.day-mode .oh-greek b, html.day-mode .oh-gtable .oh-gtot { color: #1f2937; }
+html.day-mode .oh-greek-name, html.day-mode .oh-gtable thead th, html.day-mode .oh-gtable .oh-gunit { color: #5b5446; }
+html.day-mode .oh-gtable th, html.day-mode .oh-gtable td, html.day-mode .oh-greeks-all > summary, html.day-mode .oh-brow-greeks, html.day-mode .oh-scard-cheap { color: #3a3224; }
+html.day-mode .oh-greeks-all { border-color: rgba(58,50,36,0.22); background: rgba(58,50,36,0.03); }
+
+@media (max-width: 768px) {
+    .oh-greeks { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+    .oh-greek { padding: 6px 2px; }
+    .oh-greek-name { font-size: 9.5px; }
+    .oh-greek b { font-size: 11px; }
+    .oh-scard-act .oh-tv-btn { flex: 1; justify-content: center; height: 36px; }
+    .oh-gtable .oh-gunit { min-width: 150px; }
+}

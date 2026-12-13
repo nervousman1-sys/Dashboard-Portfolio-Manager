@@ -24,6 +24,80 @@ const OH_STRATS = {
 const OH_DIR_HE = { bull: 'שורי', bear: 'דובי', neutral: 'ניטרלי', vol: 'תנודתיות', hedge: 'גידור' };
 const OH_IV_HE = { cheap: 'זולות', fair: 'מתומחרות הוגן', rich: 'יקרות' };
 
+// TradingView. Verified formats: a contract page is /symbols/OPRA-<root><yymmdd><C|P><strike>/ with the
+// strike as written ("340.0", "292.5", "2.67" — "340" alone is a 404); the chain is /options/?symbol=.
+// Exchange prefixes only for the Yahoo codes verified to map; any other listing resolves by symbol alone.
+const OH_TV_EXCH = { NMS: 'NASDAQ', NGM: 'NASDAQ', NCM: 'NASDAQ', NAS: 'NASDAQ', NYQ: 'NYSE', PCX: 'AMEX', ASE: 'AMEX' };
+function _ohTvChain(symbol, exch) {
+    const ex = OH_TV_EXCH[exch];
+    return `https://www.tradingview.com/options/?symbol=${encodeURIComponent(ex ? ex + ':' + symbol : symbol)}`;
+}
+function _ohTvContract(cs) {   // OCC "AAPL270115C00340000" → TradingView "OPRA-AAPL270115C340.0"
+    const m = /^([A-Z0-9]+?)(\d{6})([CP])(\d{8})$/.exec(String(cs || ''));
+    if (!m) return null;
+    const k = parseInt(m[4], 10) / 1000;
+    return `https://www.tradingview.com/symbols/OPRA-${m[1]}${m[2]}${m[3]}${Number.isInteger(k) ? k.toFixed(1) : String(+k.toFixed(3))}/`;
+}
+const _ohTvLink = (url, label, cls) => url ? `<a class="oh-tv ${cls || ''}" href="${_ohEsc(url)}" target="_blank" rel="noopener noreferrer" title="פתיחה ב-TradingView">${label || 'TradingView'}</a>` : '';
+
+// Greeks — every sensitivity FinxOptMath.greeksFull computes, with the unit the number is in.
+// Position values = per-contract greek × 100 × quantity × side (stock legs carry delta only).
+const OH_GREEKS = [
+    { k: 'delta', sym: 'Δ', he: 'דלתא', unit: 'שינוי בשווי לכל $1 במניה (שווה ערך למספר מניות)', order: 1 },
+    { k: 'gamma', sym: 'Γ', he: 'גמא', unit: 'שינוי בדלתא לכל $1 במניה', order: 2 },
+    { k: 'theta', sym: 'Θ', he: 'תטא', unit: 'שחיקת ערך הזמן — $ ליום קלנדרי', order: 1 },
+    { k: 'vega', sym: 'ν', he: 'וגה', unit: '$ לכל נקודת תנודתיות (1%)', order: 1 },
+    { k: 'rho', sym: 'ρ', he: 'רו', unit: '$ לכל 1% בריבית', order: 1 },
+    { k: 'lambda', sym: 'λ', he: 'למבדה (מינוף)', unit: '% שינוי בחוזה לכל 1% במניה — לחוזה בודד', order: 1, legOnly: true },
+    { k: 'vanna', sym: 'Vanna', he: 'ואנה', unit: 'שינוי בדלתא לכל נקודת תנודתיות', order: 2 },
+    { k: 'charm', sym: 'Charm', he: 'צ׳ארם', unit: 'שינוי בדלתא ליום', order: 2 },
+    { k: 'vomma', sym: 'Vomma', he: 'וומה', unit: 'שינוי בוגה לכל נקודת תנודתיות', order: 2 },
+    { k: 'veta', sym: 'Veta', he: 'וטה', unit: 'שינוי בוגה ליום', order: 2 },
+    { k: 'speed', sym: 'Speed', he: 'ספיד', unit: 'שינוי בגמא לכל $1 במניה', order: 3 },
+    { k: 'zomma', sym: 'Zomma', he: 'זומה', unit: 'שינוי בגמא לכל נקודת תנודתיות', order: 3 },
+    { k: 'color', sym: 'Color', he: 'קולור', unit: 'שינוי בגמא ליום', order: 3 },
+    { k: 'ultima', sym: 'Ultima', he: 'אולטימה', unit: 'שינוי בוומה לכל נקודת תנודתיות', order: 3 },
+];
+const OH_ORDER_HE = { 1: 'סדר ראשון', 2: 'סדר שני', 3: 'סדר שלישי' };
+function _ohGreekFmt(k, v) {
+    if (v == null || !isFinite(v)) return '—';
+    if (k === 'theta' || k === 'vega' || k === 'rho') return _ohMoney(v, 2);
+    if (k === 'lambda') return _OH_LRM + v.toFixed(2) + '×' + _OH_LRM;
+    const a = Math.abs(v);
+    const s = a === 0 ? '0' : k === 'delta' ? a.toFixed(1) : a >= 100 ? a.toFixed(0) : a >= 1 ? a.toFixed(2) : a.toPrecision(3);
+    return _OH_LRM + (v < 0 ? '−' : v > 0 && k === 'delta' ? '+' : '') + s + _OH_LRM;
+}
+// Per-leg greeks for a priced strategy (position-scaled), plus the per-contract lambda.
+function _ohLegGreeks(s) {
+    const M = window.FinxOptMath;
+    return s.legs.map(l => {
+        const out = {};
+        if (l.kind === 'stock') { OH_GREEKS.forEach(g => { out[g.k] = 0; }); out.delta = l.qty * l.side; out.lambda = 1; return out; }
+        const f = M.greeksFull(l.kind, s.spot, l.strike, s.T, s.r, 0, l.iv || s.sigma);
+        const m = 100 * l.qty * l.side;
+        OH_GREEKS.forEach(g => { out[g.k] = g.k === 'lambda' ? f.lambda : (f[g.k] || 0) * m; });
+        return out;
+    });
+}
+function _ohGreeksHtml(s) {
+    const main = ['delta', 'gamma', 'theta', 'vega', 'rho'].map(k => OH_GREEKS.find(g => g.k === k));
+    const strip = `<div class="oh-greeks">${main.map(g => `<div class="oh-greek" title="${_ohEsc(g.he + ' — ' + g.unit)}"><span class="oh-greek-sym">${g.sym}</span><span class="oh-greek-name">${g.he}</span><b>${_ohGreekFmt(g.k, s.g[g.k])}</b></div>`).join('')}</div>`;
+    const legs = _ohLegGreeks(s);
+    const legHead = s.legs.map(l => `<th><bdi dir="ltr">${l.kind === 'stock' ? (l.side > 0 ? '+' : '−') + l.qty + ' sh' : (l.side > 0 ? '+' : '−') + l.qty + ' ' + (l.kind === 'call' ? 'C' : 'P') + l.strike}</bdi></th>`).join('');
+    let lastOrder = 0;
+    // Grouped by order (Γ is second-order even though the strip shows it next to Δ); sort is stable.
+    const rows = OH_GREEKS.slice().sort((a, b) => a.order - b.order).map(g => {
+        const head = g.order !== lastOrder ? `<tr class="oh-gorder"><td colspan="${3 + s.legs.length}">${OH_ORDER_HE[g.order]}</td></tr>` : '';
+        lastOrder = g.order;
+        return `${head}<tr><th><span class="oh-greek-sym">${g.sym}</span> ${g.he}</th><td class="oh-gtot">${g.legOnly ? '—' : _ohGreekFmt(g.k, s.g[g.k])}</td>${legs.map(lg => `<td>${_ohGreekFmt(g.k, lg[g.k])}</td>`).join('')}<td class="oh-gunit">${g.unit}</td></tr>`;
+    }).join('');
+    return `${strip}
+        <details class="oh-greeks-all"><summary>כל מדדי הרגישות (Greeks) — לפוזיציה ולכל רגל</summary>
+            <div class="oh-gtable-wrap"><table class="oh-gtable"><thead><tr><th>מדד</th><th>פוזיציה</th>${legHead}<th>יחידה</th></tr></thead><tbody>${rows}</tbody></table></div>
+            <div class="oh-muted">מחושב במודל Black-Scholes לפי התנודתיות המשתמעת של כל חוזה, הריבית חסרת הסיכון ו-${s.dte} ימים לפקיעה.</div>
+        </details>`;
+}
+
 let _ohTab = 'scan', _ohUniverse = 'value';
 const _ohScanCache = {};                 // universe → { ts, rows }
 let _ohScanRows = [], _ohScanBusy = false, _ohExtra = [];
@@ -131,15 +205,27 @@ function _ohTrend() { const p = _ohRegime && _ohRegime.regime && _ohRegime.regim
 function _ohMarketVol() { const v = _ohRegime && _ohRegime.regime && _ohRegime.regime.vix; return v == null ? 'normal' : v < 15 ? 'low' : v < 20 ? 'normal' : 'high'; }
 
 // ── data helpers ──
+// supabase-js has no request timeout — when the database stalls, an await would hang the page forever.
+const _ohWithTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+// Used when the reports scores can't be read at all (database down, nothing cached on this device).
+const OH_VALUE_FALLBACK = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'AVGO', 'TSLA', 'COST', 'NFLX', 'AMD', 'ADBE', 'QCOM', 'TXN', 'AMAT', 'MU', 'LRCX', 'CSCO', 'JPM', 'V', 'MA', 'UNH', 'LLY', 'XOM'];
+let _ohReportsFallback = false;
 async function _ohLoadReports() {
-    if (_ohReports) return _ohReports;
-    _ohReports = {};
+    if (_ohReports && Object.keys(_ohReports).length) return _ohReports;
+    _ohReports = {}; _ohReportsFallback = false;
     try {
         if (typeof supabaseClient !== 'undefined' && supabaseClient) {
-            const { data } = await supabaseClient.from('company_reports').select('symbol,company_name,sector,score,next_earnings').eq('market', 'us').not('score', 'is', null).order('score', { ascending: false }).limit(300);
+            const { data, error } = await _ohWithTimeout(supabaseClient.from('company_reports').select('symbol,company_name,sector,score,next_earnings').eq('market', 'us').not('score', 'is', null).order('score', { ascending: false }).limit(300), 6000);
+            if (error) throw error;
             for (const r of data || []) _ohReports[r.symbol] = r;
+            if (data && data.length) { try { localStorage.setItem('oh_reports_v1', JSON.stringify({ ts: Date.now(), rows: data })); } catch (e) { } }
         }
-    } catch (e) { /* scores are an extra — the scan runs without them */ }
+    } catch (e) {
+        // Database slow/unreachable → last scores seen on this device (≤3 days), so the scan still works.
+        try { const c = JSON.parse(localStorage.getItem('oh_reports_v1') || 'null'); if (c && Date.now() - c.ts < 3 * 86400000) for (const r of c.rows || []) _ohReports[r.symbol] = r; } catch (e2) { }
+        console.warn('[Options] report scores unavailable:', e && e.message, '— cached rows:', Object.keys(_ohReports).length);
+    }
+    if (!Object.keys(_ohReports).length) _ohReportsFallback = true;
     return _ohReports;
 }
 function _ohHeldShares() {
@@ -155,7 +241,8 @@ async function _ohUniverseSymbols(u) {
     if (u === 'etf') return OH_ETFS.slice();
     if (u === 'holdings') return Object.keys(_ohHeldShares()).slice(0, 24);
     const rep = await _ohLoadReports();
-    return Object.values(rep).filter(r => r.score >= 65).slice(0, 36).map(r => r.symbol);
+    const strong = Object.values(rep).filter(r => r.score >= 65).slice(0, 36).map(r => r.symbol);
+    return strong.length ? strong : OH_VALUE_FALLBACK.slice();
 }
 async function _ohFetchScan(symbols) {
     const chunks = [];
@@ -237,7 +324,7 @@ function _ohPaintScan() {
     const bad = _ohScanRows.filter(r => !r.ok);
     if (!ok.length) { out.innerHTML = '<div class="oh-empty">לא נמצאו שרשראות אופציות לנכסים האלה.</div>'; return; }
     const ivChip = (r) => r.ivRegime ? `<span class="oh-iv oh-iv-${r.ivRegime}">${OH_IV_HE[r.ivRegime]} <b>${_OH_LRM}${r.ivhv.toFixed(2)}${_OH_LRM}</b></span>` : '—';
-    const cheapTxt = (r) => r.cheap && r.cheap.length ? r.cheap.slice(0, 2).map(c => `<span class="oh-cheap"><bdi dir="ltr">${c.type === 'call' ? 'Call' : 'Put'} ${c.k}</bdi> · IV ${_ohPct(c.iv, 0)}</span>`).join('') : '<span class="oh-muted">—</span>';
+    const cheapTxt = (r) => r.cheap && r.cheap.length ? r.cheap.slice(0, 2).map(c => { const u = _ohTvContract(c.cs); const lbl = `<bdi dir="ltr">${c.type === 'call' ? 'Call' : 'Put'} ${c.k}</bdi>`; return `<span class="oh-cheap">${u ? `<a class="oh-tv-inline" href="${_ohEsc(u)}" target="_blank" rel="noopener noreferrer" title="החוזה ב-TradingView">${lbl}</a>` : lbl} · IV ${_ohPct(c.iv, 0)} · Δ${_OH_LRM}${c.delta != null ? c.delta.toFixed(2) : '—'}${_OH_LRM}</span>`; }).join('') : '<span class="oh-muted">—</span>';
     const earn = (r) => r.val && r.val.earnings ? `<span class="${r.earningsInWindow ? 'oh-earn-in' : 'oh-muted'}">${_ohDate(r.val.earnings)}${r.earningsInWindow ? ' · בתוך תקופת האופציה' : ''}</span>` : '—';
     const rowsHtml = ok.map(r => {
         const v = r.val || {};
@@ -251,7 +338,7 @@ function _ohPaintScan() {
             <td>${_ohMove(r.expMovePct)}<small>עד ${_ohDate(r.expiry)}</small></td>
             <td>${earn(r)}</td>
             <td>${cheapTxt(r)}</td>
-            <td class="oh-act"><button class="oh-btn" onclick="ohIdeasFor('${_ohEsc(r.symbol)}')">אסטרטגיות</button><button class="oh-btn oh-btn-ghost" onclick="ohOpenBuilder('${_ohEsc(r.symbol)}')">בונה</button></td>
+            <td class="oh-act"><button class="oh-btn" onclick="ohIdeasFor('${_ohEsc(r.symbol)}')">אסטרטגיות</button><button class="oh-btn oh-btn-ghost" onclick="ohOpenBuilder('${_ohEsc(r.symbol)}')">בונה</button>${_ohTvLink(_ohTvChain(r.symbol, v.exchange), 'TradingView', 'oh-tv-btn')}</td>
         </tr>`;
     }).join('');
     const cards = ok.map(r => {
@@ -261,11 +348,12 @@ function _ohPaintScan() {
             <div class="oh-scard-mid">${ivChip(r)}<span>IV ${_ohPct(r.atmIV)} · HV ${_ohPct(r.hvLow)}</span></div>
             <div class="oh-scard-meta"><span>ציון ${r._score != null ? r._score : '—'}</span><span>מהשיא ${_ohSigned(v.fromHighPct)}</span><span>תנועה צפויה ${_ohMove(r.expMovePct)}</span></div>
             ${r.earningsInWindow ? `<div class="oh-earn-in">דוחות ב-${_ohDate(v.earnings)} — בתוך תקופת האופציה</div>` : ''}
-            <div class="oh-scard-act"><button class="oh-btn" onclick="ohIdeasFor('${_ohEsc(r.symbol)}')">אסטרטגיות</button><button class="oh-btn oh-btn-ghost" onclick="ohOpenBuilder('${_ohEsc(r.symbol)}')">בונה</button></div>
+            ${r.cheap && r.cheap.length ? `<div class="oh-scard-cheap">אופציות זולות: ${cheapTxt(r)}</div>` : ''}
+            <div class="oh-scard-act"><button class="oh-btn" onclick="ohIdeasFor('${_ohEsc(r.symbol)}')">אסטרטגיות</button><button class="oh-btn oh-btn-ghost" onclick="ohOpenBuilder('${_ohEsc(r.symbol)}')">בונה</button>${_ohTvLink(_ohTvChain(r.symbol, v.exchange), 'TradingView', 'oh-tv-btn')}</div>
         </div>`;
     }).join('');
     out.innerHTML = `
-        <div class="oh-scan-head"><span>${ok.length} נכסים · ממוינים לפי חוזק הדוחות, ההנחה מהשיא וזול האופציות</span><button class="gm-refresh" title="סרוק מחדש" onclick="_ohRunScan(true)">⟳</button></div>
+        <div class="oh-scan-head"><span>${ok.length} נכסים · ממוינים לפי חוזק הדוחות, ההנחה מהשיא וזול האופציות${_ohReportsFallback && _ohUniverse === 'value' ? ' · <span class="oh-earn-in">ציוני הדוחות אינם זמינים כרגע — מוצגת רשימת מניות גדולות</span>' : ''}</span><button class="gm-refresh" title="סרוק מחדש" onclick="_ohRunScan(true)">⟳</button></div>
         <div class="oh-table-wrap"><table class="oh-table">
             <thead><tr><th>נכס</th><th>מחיר</th><th>ציון דוחות</th><th>מהשיא (52ש׳)</th><th>IV / HV</th><th>אופציות</th><th>תנועה צפויה</th><th>דוחות</th><th>אופציות זולות</th><th></th></tr></thead>
             <tbody>${rowsHtml}</tbody></table></div>
@@ -337,7 +425,7 @@ function _ohPrice(symbol, tpl, legs, ch, extra) {
     const g = M.strategyGreeks(legs, ch.price, ch.T, ch.r || _ohR(), 0);
     const collateral = tpl === 'cash_secured_put' ? legs[0].strike * 100 : null;
     const id = 'ohs' + (++_ohStratSeq);
-    _ohStrats[id] = Object.assign({ id, symbol, tpl, legs, expiry: ch.expiry, expiryEpoch: ch.expiryEpoch, dte: ch.dte, T: ch.T, spot: ch.price, r: ch.r || _ohR(), sigma, a, g, collateral }, extra || {});
+    _ohStrats[id] = Object.assign({ id, symbol, tpl, legs, expiry: ch.expiry, expiryEpoch: ch.expiryEpoch, dte: ch.dte, T: ch.T, spot: ch.price, r: ch.r || _ohR(), sigma, a, g, collateral, exch: (ch.val || {}).exchange }, extra || {});
     return _ohStrats[id];
 }
 
@@ -405,7 +493,7 @@ async function _ohRenderIdeas() {
 
 function _ohLegText(l, s) {
     if (l.kind === 'stock') return `${l.side > 0 ? 'קנייה' : 'מכירה'} ${l.qty} מניות ${_ohEsc(s.symbol)} · ${_ohMoney(l.premium, 2)}`;
-    return `${l.side > 0 ? 'קנייה' : 'מכירה'} ${l.qty} × <bdi dir="ltr">${_ohEsc(s.symbol)} ${l.kind === 'call' ? 'Call' : 'Put'} ${l.strike}</bdi> · ${_ohMoney(l.premium, 2)}`;
+    return `${l.side > 0 ? 'קנייה' : 'מכירה'} ${l.qty} × <bdi dir="ltr">${_ohEsc(s.symbol)} ${l.kind === 'call' ? 'Call' : 'Put'} ${l.strike}</bdi> · ${_ohMoney(l.premium, 2)} ${_ohTvLink(_ohTvContract(l.cs), 'TradingView', 'oh-tv-sm')}`;
 }
 function _ohStratCard(s, withBuilderBtn) {
     const meta = OH_STRATS[s.tpl] || { he: 'אסטרטגיה מותאמת', en: 'Custom', dir: 'neutral' };
@@ -414,7 +502,7 @@ function _ohStratCard(s, withBuilderBtn) {
     return `<div class="oh-strat" id="${s.id}">
         <div class="oh-strat-head">
             <div><b class="oh-strat-name">${meta.he}</b> <bdi dir="ltr" class="oh-strat-en">${meta.en}</bdi></div>
-            <div class="oh-strat-sub"><b>${_ohEsc(s.symbol)}</b>${s.name ? ' · <bdi>' + _ohEsc(s.name) + '</bdi>' : ''} · פקיעה ${_ohDate(s.expiry)} (${s.dte} ימים) · <span class="oh-dir oh-dir-${meta.dir}">${OH_DIR_HE[meta.dir]}</span></div>
+            <div class="oh-strat-sub"><b>${_ohEsc(s.symbol)}</b>${s.name ? ' · <bdi>' + _ohEsc(s.name) + '</bdi>' : ''} · פקיעה ${_ohDate(s.expiry)} (${s.dte} ימים) · <span class="oh-dir oh-dir-${meta.dir}">${OH_DIR_HE[meta.dir]}</span> · ${_ohTvLink(_ohTvChain(s.symbol, s.exch), 'שרשרת האופציות ב-TradingView')}</div>
         </div>
         ${s.why ? `<div class="oh-why">${s.why}</div>` : ''}
         <ul class="oh-legs">${s.legs.map(l => `<li>${_ohLegText(l, s)}</li>`).join('')}</ul>
@@ -424,9 +512,9 @@ function _ohStratCard(s, withBuilderBtn) {
             <div><span>הפסד מקסימלי</span><b class="oh-down">${a.maxLoss === -Infinity ? 'ללא הגבלה' : _ohMoney(a.maxLoss)}</b></div>
             <div><span>נקודת איזון</span><b>${be}</b></div>
             <div><span>סיכוי לרווח</span><b>${a.pop != null ? _ohPct(a.pop, 0) : '—'}</b></div>
-            <div><span>דלתא · תטא ליום</span><b>${_OH_LRM}${s.g.delta.toFixed(0)}${_OH_LRM} · ${_ohMoney(s.g.theta, 1)}</b></div>
             ${s.collateral ? `<div><span>בטחונות נדרשים</span><b>${_ohMoney(s.collateral)}</b></div>` : ''}
         </div>
+        ${_ohGreeksHtml(s)}
         <div class="oh-chart"><canvas id="ohc-${s.id}"></canvas></div>
         <div class="oh-actions">
             <button class="oh-btn" onclick="ohPaperOpen('${s.id}')">ביצוע בתיק נייר</button>
@@ -521,10 +609,10 @@ function _ohPaintBuilder() {
             <select onchange="ohLegEdit(${i},'kind',this.value)"><option value="call" ${l.kind === 'call' ? 'selected' : ''}>Call</option><option value="put" ${l.kind === 'put' ? 'selected' : ''}>Put</option></select>
             <select onchange="ohLegEdit(${i},'strike',this.value)">${strikes(l.kind).map(k => `<option value="${k}" ${k === l.strike ? 'selected' : ''}>${k}</option>`).join('')}</select>
             <input type="number" min="1" max="100" value="${l.qty}" onchange="ohLegEdit(${i},'qty',this.value)" title="חוזים">
-            <span class="oh-muted">${_ohMoney(l.premium, 2)} · IV ${_ohPct(l.iv, 0)}</span><button class="oh-x" title="הסר" onclick="ohLegRemove(${i})">✕</button></div>`).join('');
+            <span class="oh-muted">${_ohMoney(l.premium, 2)} · IV ${_ohPct(l.iv, 0)} ${_ohTvLink(_ohTvContract(l.cs), 'TradingView', 'oh-tv-sm')}</span><button class="oh-x" title="הסר" onclick="ohLegRemove(${i})">✕</button></div>`).join('');
     const s = b.legs.length ? _ohPrice(b.symbol, b.template === 'custom' ? 'custom' : b.template, b.legs.map(l => ({ ...l })), ch, { name: (ch.val || {}).name }) : null;
     out.innerHTML = `
-        <div class="oh-bld-quote"><b>${_ohEsc(b.symbol)}</b> <bdi>${_ohEsc((ch.val || {}).name || '')}</bdi> · ${_ohMoney(ch.price, 2)} · HV20 ${_ohPct(ch.hv20)} · פקיעה ${_ohDate(ch.expiry)}</div>
+        <div class="oh-bld-quote"><b>${_ohEsc(b.symbol)}</b> <bdi>${_ohEsc((ch.val || {}).name || '')}</bdi> · ${_ohMoney(ch.price, 2)} · HV20 ${_ohPct(ch.hv20)} · פקיעה ${_ohDate(ch.expiry)} · ${_ohTvLink(_ohTvChain(b.symbol, (ch.val || {}).exchange), 'שרשרת האופציות ב-TradingView')}</div>
         <div class="oh-legs-ed">${legRows || '<div class="oh-muted">אין רגליים</div>'}</div>
         <div class="oh-leg-add"><button class="oh-btn oh-btn-ghost" onclick="ohLegAdd('call')">+ Call</button><button class="oh-btn oh-btn-ghost" onclick="ohLegAdd('put')">+ Put</button><button class="oh-btn oh-btn-ghost" onclick="ohLegAdd('stock')">+ 100 מניות</button></div>
         ${s ? _ohStratCard(s, false).replace('<div class="oh-chart">', '<div class="oh-chart oh-chart-lg">') : ''}`;
@@ -589,7 +677,7 @@ async function ohPaperConfirm(id) {
         portfolio_id: pfRaw ? +pfRaw : null, notes: s.why ? String(s.why).replace(/<[^>]+>/g, '').slice(0, 480) : null,
     };
     try {
-        const { error } = await supabaseClient.from('options_positions').insert(row);
+        const { error } = await _ohWithTimeout(supabaseClient.from('options_positions').insert(row), 15000);
         if (error) throw error;
         _ohBook = null;
         const p = document.getElementById('ohp-' + id);
@@ -659,10 +747,10 @@ async function _ohRenderBook() {
     body.innerHTML = '<div class="oh-card"><div class="oh-loading"><div class="rep-spinner"></div>טוען את תיק האופציות…</div></div>';
     if (typeof ensureSupabaseReady !== 'function' || !(await ensureSupabaseReady())) { body.innerHTML = '<div class="oh-card"><div class="oh-empty">אין כרגע חיבור לשרת — נסה שוב בעוד רגע.</div></div>'; return; }
     try {
-        const { data, error } = await supabaseClient.from('options_positions').select('*').order('status', { ascending: false }).order('opened_at', { ascending: false }).limit(60);
+        const { data, error } = await _ohWithTimeout(supabaseClient.from('options_positions').select('*').order('status', { ascending: false }).order('opened_at', { ascending: false }).limit(60), 15000);
         if (error) throw error;
         _ohBook = data || [];
-    } catch (e) { body.innerHTML = '<div class="oh-card"><div class="oh-empty">טעינת התיק נכשלה — נסה שוב בעוד רגע.</div></div>'; return; }
+    } catch (e) { body.innerHTML = `<div class="oh-card"><div class="oh-empty">${e && e.message === 'timeout' ? 'שרת הנתונים לא מגיב כרגע — התיק יוצג כשהחיבור יחזור.' : 'טעינת התיק נכשלה — נסה שוב בעוד רגע.'} <button class="oh-link" onclick="_ohRenderBook()">נסה שוב</button></div></div>`; return; }
     const open = _ohBook.filter(x => x.status === 'open'), closed = _ohBook.filter(x => x.status === 'closed');
     if (!_ohBook.length) { body.innerHTML = '<div class="oh-card"><div class="oh-empty">עוד אין אסטרטגיות בתיק הנייר. בחר אסטרטגיה בלשונית "אסטרטגיות מומלצות" או בנה אחת ב"בונה", ולחץ "ביצוע בתיק נייר".</div></div>'; return; }
     body.innerHTML = `<div class="oh-card">
@@ -678,8 +766,9 @@ function _ohBookRow(x) {
     const legs = (x.legs || []).map(l => l.kind === 'stock' ? `${l.side > 0 ? '+' : '−'}${l.qty} מניות` : `<bdi dir="ltr">${l.side > 0 ? '+' : '−'}${l.qty} ${l.kind === 'call' ? 'C' : 'P'}${l.strike}</bdi>`).join(' · ');
     const closedPart = x.status === 'closed' ? `<span class="${x.realized_pnl >= 0 ? 'oh-up' : 'oh-down'}">רווח/הפסד ממומש ${_ohMoney(x.realized_pnl)}</span>` : `<span id="ohm-${x.id}" class="oh-muted">…</span>`;
     return `<div class="oh-brow ${x.status === 'closed' ? 'oh-brow-closed' : ''}">
-        <div class="oh-brow-main"><b>${_ohEsc(x.symbol)}</b> ${meta.he} <bdi dir="ltr" class="oh-strat-en">${meta.en}</bdi> · ${x.quantity}× · פקיעה ${_ohDate(x.expiry)}${pf ? ' · ' + _ohEsc(pf) : ''}</div>
+        <div class="oh-brow-main"><b>${_ohEsc(x.symbol)}</b> ${meta.he} <bdi dir="ltr" class="oh-strat-en">${meta.en}</bdi> · ${x.quantity}× · פקיעה ${_ohDate(x.expiry)}${pf ? ' · ' + _ohEsc(pf) : ''} · ${_ohTvLink(_ohTvChain(x.symbol), 'TradingView', 'oh-tv-sm')}</div>
         <div class="oh-brow-legs">${legs} · נפתח ב-${_ohDate(String(x.opened_at).slice(0, 10))} ב-${_ohMoney(x.open_value * x.quantity)} ${x.open_value >= 0 ? 'עלות' : 'זיכוי'}</div>
+        ${x.status === 'open' ? `<div class="oh-brow-greeks" id="ohg-${x.id}"></div>` : ''}
         <div class="oh-brow-pnl">${closedPart}
             ${x.status === 'open' ? `<button class="oh-btn oh-btn-ghost" id="ohcl-${x.id}" onclick="ohCloseBook(${x.id})" disabled>סגור במחיר נוכחי</button>` : `<button class="oh-x" title="מחק מההיסטוריה" onclick="ohDeleteBook(${x.id})">✕</button>`}</div>
     </div>`;
@@ -713,6 +802,17 @@ async function _ohMarkBook(open) {
                 const pnl = (val - x.open_value) * x.quantity;
                 _ohBookMarks[x.id] = val; totalPnl += pnl; priced++;
                 if (el) { el.className = pnl >= 0 ? 'oh-up' : 'oh-down'; el.innerHTML = `שווי ${_ohMoney(val * x.quantity)} · רווח/הפסד ${_ohMoney(pnl)}${expired ? ' · פג תוקף' : ''}`; }
+                // Live position greeks — each leg at its CURRENT implied vol on today's chain.
+                const gEl = document.getElementById('ohg-' + x.id);
+                if (gEl && ch && !expired) {
+                    const legsNow = (x.legs || []).map(l => {
+                        if (l.kind === 'stock') return l;
+                        const c = (l.kind === 'call' ? ch.calls : ch.puts).find(z => z.cs === l.cs) || (l.kind === 'call' ? ch.calls : ch.puts).find(z => z.k === l.strike);
+                        return Object.assign({}, l, { iv: (c && c.iv) || l.iv || 0.3 });
+                    });
+                    const g = window.FinxOptMath.strategyGreeks(legsNow, first.price, ch.T, ch.r || _ohR(), 0);
+                    gEl.innerHTML = ['delta', 'gamma', 'theta', 'vega', 'rho'].map(k => { const m = OH_GREEKS.find(z => z.k === k); return `<span title="${_ohEsc(m.he + ' — ' + m.unit)}"><b>${m.sym}</b> ${_ohGreekFmt(k, g[k] * x.quantity)}</span>`; }).join('');
+                }
                 if (btn) btn.disabled = false;
             }
         } catch (e) { rows.forEach(x => { const el = document.getElementById('ohm-' + x.id); if (el) el.textContent = 'התמחור נכשל כרגע'; }); }

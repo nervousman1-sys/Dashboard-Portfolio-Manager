@@ -45,6 +45,41 @@
         return { price, delta, gamma, theta: theta / 365, vega: vega / 100, d1, d2 };
     }
 
+    // Every Black-Scholes-Merton sensitivity, in the units a trader reads (per share; ×100 per contract):
+    //   1st order  delta  $ per $1 in the stock      vega   $ per 1 vol point     theta $ per calendar day
+    //              rho    $ per 1% in rates          lambda % change per 1% in the stock (elasticity)
+    //   2nd order  gamma  delta per $1               vanna  delta per vol point   charm delta per day
+    //              vomma  vega per vol point         veta   vega per day
+    //   3rd order  speed  gamma per $1               zomma  gamma per vol point   color gamma per day
+    //              ultima vomma per vol point
+    // "Per day" = the change as one calendar day passes (verified against finite differences).
+    function greeksFull(type, S, K, T, r, q, sigma) {
+        const base = bs(type, S, K, T, r, q, sigma);
+        if (!(T > 0) || !(sigma > 0) || !(S > 0) || !(K > 0)) return Object.assign({ rho: 0, lambda: null, vanna: 0, charm: 0, vomma: 0, veta: 0, speed: 0, zomma: 0, color: 0, ultima: 0 }, base);
+        const sqT = Math.sqrt(T), sT = sigma * sqT;
+        const d1 = base.d1, d2 = base.d2, nd1 = npdf(d1);
+        const dq = Math.exp(-q * T), dr = Math.exp(-r * T);
+        const call = type === 'call';
+        const gammaRaw = dq * nd1 / (S * sT);
+        const vegaRaw = S * dq * nd1 * sqT;                    // per 1.00 of vol
+        const rho = (call ? K * T * dr * ncdf(d2) : -K * T * dr * ncdf(-d2)) / 100;
+        const vanna = -dq * nd1 * d2 / sigma / 100;
+        // charm = ∂Δ/∂t (calendar time passing)
+        const charmCore = dq * nd1 * (2 * (r - q) * T - d2 * sT) / (2 * T * sT);
+        const charm = (call ? q * dq * ncdf(d1) - charmCore : -q * dq * ncdf(-d1) - charmCore) / 365;
+        const vommaRaw = vegaRaw * d1 * d2 / sigma;
+        const veta = S * dq * nd1 * sqT * (q + ((r - q) * d1) / sT - (1 + d1 * d2) / (2 * T)) / 100 / 365;
+        const speed = -gammaRaw / S * (d1 / sT + 1);
+        const zomma = gammaRaw * (d1 * d2 - 1) / sigma / 100;
+        // textbook colour is ∂Γ/∂τ (time-to-expiry); sign flipped to ∂Γ/∂t like charm/veta/theta
+        const color = dq * nd1 / (2 * S * T * sT) * (2 * q * T + 1 + (2 * (r - q) * T - d2 * sT) * d1 / sT) / 365;
+        const ultima = -vegaRaw / (sigma * sigma) * (d1 * d2 * (1 - d1 * d2) + d1 * d1 + d2 * d2) / 1e6;
+        return Object.assign({}, base, {
+            gamma: gammaRaw, rho, vanna, charm, vomma: vommaRaw / 1e4, veta, speed, zomma, color, ultima,
+            lambda: base.price > 1e-9 ? base.delta * S / base.price : null,
+        });
+    }
+
     // Implied volatility from a market price (bisection — robust, no derivative blow-ups).
     function impliedVol(type, price, S, K, T, r, q) {
         if (!(price > 0) || !(T > 0)) return null;
@@ -125,17 +160,20 @@
         return { grid, maxProfit, maxLoss, breakevens, pop, netPremium: netPremium(legs), slopeLo };
     }
 
-    // Position greeks (per strategy, $ terms): Σ side·qty·mult·greek.
+    // Position greeks (per strategy): Σ side·qty·mult·greek, for every sensitivity in greeksFull
+    // (lambda is per contract only — a spread's net value can be ~0, making elasticity meaningless).
+    const GREEK_KEYS = ['delta', 'gamma', 'theta', 'vega', 'rho', 'vanna', 'charm', 'vomma', 'veta', 'speed', 'zomma', 'color', 'ultima'];
     function strategyGreeks(legs, S, T, r, q) {
-        const g = { delta: 0, gamma: 0, theta: 0, vega: 0 };
+        const g = {};
+        GREEK_KEYS.forEach(k => { g[k] = 0; });
         for (const l of legs) {
             const m = MULT(l) * l.qty * l.side;
             if (l.kind === 'stock') { g.delta += m; continue; }
-            const b = bs(l.kind, S, l.strike, T, r, q || 0, l.iv || 0.3);
-            g.delta += m * b.delta; g.gamma += m * b.gamma; g.theta += m * b.theta; g.vega += m * b.vega;
+            const b = greeksFull(l.kind, S, l.strike, T, r, q || 0, l.iv || 0.3);
+            for (const k of GREEK_KEYS) g[k] += m * (b[k] || 0);
         }
         return g;
     }
 
-    return { ncdf, npdf, bs, impliedVol, histVol, payoffAtExpiry, netPremium, analyze, strategyGreeks };
+    return { ncdf, npdf, bs, greeksFull, GREEK_KEYS, impliedVol, histVol, payoffAtExpiry, netPremium, analyze, strategyGreeks };
 }));
