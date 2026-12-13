@@ -889,18 +889,31 @@ function _rmPersistModel(sig, model) {
     } catch (e) { /* localStorage full — skip persistence */ }
     // Cross-device: mirror to Supabase so a NEW computer gets the model instantly
     // instead of refetching ~70 ticker-years and recomputing (fire-and-forget).
+    // Only when the holdings changed or the cloud copy is older than _RM_CLOUD_EVERY: this used to
+    // upload the whole model (a large JSON row) every ~5 minutes per open tab, each time preceded by an
+    // auth.getUser() round-trip to the Auth server — steady load on the same backend login depends on.
+    // The user id comes from the LOCAL session (no network).
     try {
         if (typeof supabaseClient !== 'undefined' && typeof supabaseConnected !== 'undefined' && supabaseConnected) {
-            supabaseClient.auth.getUser().then(({ data: { user } }) => {
-                if (!user) return;
+            let last = null;
+            try { last = JSON.parse(localStorage.getItem(_RM_CLOUD_SYNC_KEY) || 'null'); } catch (e) { /* none */ }
+            if (last && last.sig === sig && Date.now() - last.ts < _RM_CLOUD_EVERY) return;
+            supabaseClient.auth.getSession().then(({ data }) => {
+                const uid = data && data.session && data.session.user && data.session.user.id;
+                if (!uid) return null;
                 return supabaseClient.from('user_cache').upsert(
-                    { user_id: user.id, key: 'risk_model', value: entry, updated_at: new Date().toISOString() },
+                    { user_id: uid, key: 'risk_model', value: entry, updated_at: new Date().toISOString() },
                     { onConflict: 'user_id,key' });
-            }).then(r => { if (r && r.error) console.warn('[RiskModel] cloud persist:', r.error.message); })
-                .catch(() => { /* table missing / offline — local cache still works */ });
+            }).then(r => {
+                if (!r) return;
+                if (r.error) console.warn('[RiskModel] cloud persist:', r.error.message);
+                else try { localStorage.setItem(_RM_CLOUD_SYNC_KEY, JSON.stringify({ sig, ts: Date.now() })); } catch (e) { /* full */ }
+            }).catch(() => { /* table missing / offline — local cache still works */ });
         }
     } catch (e) { /* non-fatal */ }
 }
+const _RM_CLOUD_SYNC_KEY = 'risk_model_cloud_sync_v1';
+const _RM_CLOUD_EVERY = 6 * 60 * 60 * 1000;
 
 // Boot-time hydration: if this browser has no fresh local model, pull the one the
 // user's other device computed today and seed localStorage BEFORE the first build.

@@ -217,3 +217,13 @@
     color: var(--accent-blue);
     font-weight: 800;
 }
+
+/* Sign-in retry notice (server outage): live text + "try now" / "cancel" */
+.auth-error .auth-retry-msg { display: block; line-height: 1.6; }
+.auth-error .auth-retry-actions { display: flex; gap: 8px; margin-top: 8px; }
+.auth-error .auth-retry-actions button {
+    font: inherit; font-size: 12.5px; font-weight: 700; padding: 5px 12px; border-radius: 8px; cursor: pointer;
+    background: transparent; color: inherit; border: 1px solid currentColor; opacity: .9;
+}
+.auth-error .auth-retry-actions button:hover { opacity: 1; background: rgba(0, 229, 255, 0.1); }
+.auth-error .auth-retry-actions button:focus-visible { outline: 2px solid #00e5ff; outline-offset: 2px; }

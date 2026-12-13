@@ -276,6 +276,13 @@ function brokerPlaceOrder(conn, order) {
     return { ok: false, real: false, message: `${broker}: ה-Gateway אינו מוגדר — לא נשלחה פקודת אמת (${order.side} ${order.symbol})` };
 }
 
+// Routine results (not met / waiting for the market to open) are written at most every ROUTINE_MS per
+// strategy (last_checked is shared with the browser engine) — the old every-pass write ran ~170 updates
+// an hour, all night and all weekend, on the free-tier database that login depends on. Real events
+// (claim / trigger / first "trigger met, market closed") are still written immediately.
+const ROUTINE_MS = 30 * 60 * 1000;
+const routineDue = (s) => { const t = s && s.last_checked ? Date.parse(s.last_checked) : NaN; return !isFinite(t) || Date.now() - t >= ROUTINE_MS; };
+
 // ── Evaluate + act on one strategy ──
 async function processStrategy(s, fxIls) {
     const rule = s.parsed_rule || {}; const conds = rule.conditions || [];
@@ -284,14 +291,17 @@ async function processStrategy(s, fxIls) {
     for (const c of conds) results.push(await evalCondition(c, rule));
     const fired = rule.logic === 'ALL' ? results.every(r => r.met) : results.some(r => r.met);
     const logs = Array.isArray(s.execution_logs) ? s.execution_logs.slice(-40) : [];
-    if (!fired) { await supabase.from('automated_strategies').update({ last_checked: new Date().toISOString() }).eq('id', s.id); return false; }
+    if (!fired) { if (routineDue(s)) await supabase.from('automated_strategies').update({ last_checked: new Date().toISOString() }).eq('id', s.id); return false; }
 
     const detail = results.filter(r => r.met).map(r => r.value).join(' · ') || results.map(r => r.value).join(' · ');
     // Trade orders execute ONLY during market hours. Trigger met but market closed → keep the order
     // QUEUED: stay ACTIVE (don't claim/TRIGGER) and execute on the next pass inside market hours.
     const isTrade = rule.action === 'BUY' || rule.action === 'SELL';
     if (isTrade && s.mode !== 'ALERT' && !marketOpen(rule.target_asset)) {
-        logs.push({ ts: new Date().toISOString(), kind: 'pending', message: `[סוכן שרת] הטריגר התקיים — ${marketClosedMsg(rule.target_asset)} · ${detail}` });
+        const last = logs[logs.length - 1], firstPending = !(last && last.kind === 'pending');
+        if (!firstPending && !routineDue(s)) return false;
+        const entry = { ts: new Date().toISOString(), kind: 'pending', message: `[סוכן שרת] הטריגר התקיים — ${marketClosedMsg(rule.target_asset)} · ${detail}` };
+        if (firstPending) logs.push(entry); else logs[logs.length - 1] = entry;
         await supabase.from('automated_strategies').update({ last_checked: new Date().toISOString(), execution_logs: logs.slice(-40), updated_at: new Date().toISOString() }).eq('id', s.id);
         log(`deferred #${s.id} "${s.name}" — market closed`);
         return false;

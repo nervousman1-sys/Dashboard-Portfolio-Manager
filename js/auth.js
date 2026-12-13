@@ -111,6 +111,8 @@ function renderAuthForm(mode) {
     }
 
     setTimeout(() => emailField.focus(), 100);
+    // Server down? Say so on the form itself (and when it's back) — see _watchAuthServer.
+    if (isLogin) { _authStatusShown = false; setTimeout(_watchAuthServer, 300); }
 }
 
 function showAuthError(message) {
@@ -167,21 +169,123 @@ function _isRetryableAuthError(err) {
     return s === 0 || s >= 500;
 }
 
-async function _signInPatiently(email, password) {
-    const first = await supabaseClient.auth.signInWithPassword({ email, password });
-    if (!_isRetryableAuthError(first.error)) return first;
-    console.warn('[Auth] sign-in hit a server error — retrying once:', first.error.message);
-    await new Promise(r => setTimeout(r, 1500));
-    return supabaseClient.auth.signInWithPassword({ email, password });
-}
-
 // User-facing text for an error returned by Supabase Auth (never internal details).
 function _authResultErrorText(error) {
     if (!error) return '';
     if (error.message === 'Invalid login credentials') return 'אימייל או סיסמה שגויים';
     if (error.code === 'email_not_confirmed' || /not confirmed/i.test(error.message || '')) return 'האימייל עדיין לא אומת — בדוק את תיבת הדואר שלך';
+    if (Number(error.status) === 429 || error.code === 'over_request_rate_limit') return 'יותר מדי ניסיונות התחברות — המתן כמה דקות ונסה שוב.';
     if (_isRetryableAuthError(error)) return 'השרת עמוס כרגע — נסה שוב בעוד רגע.';
     return error.message || 'ההתחברות נכשלה — נסה שוב.';
+}
+
+// ── Sign-in that outlasts a server outage ─────────────────────────────────────
+// Signing in needs Supabase Auth, and Auth needs the database. When that backend is down or frozen
+// (Dec 2026: the free-tier instance hung for hours), every attempt failed and the user had to keep
+// retrying by hand — "after logging out I can't get back in". Now a SERVER-side failure (no answer,
+// network, 5xx) is retried automatically with backoff for up to AUTH_AUTO_RETRY_MAX_MS, and the user
+// is signed in the moment the server answers. A definite answer (wrong password, unconfirmed e-mail,
+// rate limit) is NEVER retried — this is not a guessing loop. The password lives only in handleLogin's
+// local variables for the duration of the attempt (never stored) and is dropped on success, cancel or
+// a definite answer. The backend itself is restarted by the watchdog (.github/workflows/supabase-watchdog.yml).
+const AUTH_AUTO_RETRY_MAX_MS = 15 * 60 * 1000;
+const AUTH_RETRY_DELAYS = [4000, 8000, 15000, 25000, 40000, 60000];
+const AUTH_ATTEMPT_CAP_MS = 60000;    // one attempt never blocks the loop longer than this (a hung request keeps running in the background; its late answer still signs in)
+let _authRetryCtl = null;             // { cancelled, wake } of the sign-in currently retrying
+
+function _setAuthFormBusy(busy, label) {
+    const btn = document.getElementById('authSubmitBtn');
+    if (btn) { btn.disabled = busy; if (label) btn.textContent = label; }
+    ['authEmail', 'authPassword'].forEach(id => { const el = document.getElementById(id); if (el) el.readOnly = busy; });
+}
+
+// The retry notice: live text + "try now" / "cancel". Built once per wait, then only the text changes
+// (rebuilding every second would steal focus from the buttons).
+function _authRetryNotice(text, ctl) {
+    const el = document.getElementById('authError');
+    if (!el) return;
+    let msg = el.querySelector('.auth-retry-msg');
+    if (!msg) {
+        el.textContent = '';
+        msg = document.createElement('span');
+        msg.className = 'auth-retry-msg';
+        const row = document.createElement('span');
+        row.className = 'auth-retry-actions';
+        const now = document.createElement('button');
+        now.type = 'button'; now.textContent = 'נסה עכשיו';
+        now.onclick = () => { if (ctl.wake) ctl.wake(); };
+        const cancel = document.createElement('button');
+        cancel.type = 'button'; cancel.textContent = 'ביטול';
+        cancel.onclick = cancelAuthRetry;
+        row.append(now, cancel);
+        el.append(msg, row);
+    }
+    msg.textContent = text;
+    el.classList.add('visible', 'info');
+}
+
+function _authRetryWait(ctl, ms, attempt) {
+    return new Promise((resolve) => {
+        const end = Date.now() + ms;
+        const paint = () => {
+            if (ctl.cancelled) return;
+            const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+            const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+            _authRetryNotice(offline
+                ? 'אין חיבור לאינטרנט — ההתחברות תמשיך אוטומטית כשהחיבור יחזור.'
+                : `שרת ההתחברות לא זמין כרגע (תקלה זמנית אצל ספק השרת). ניסיון ${attempt + 1} בעוד ${left} שניות — ההתחברות תושלם אוטומטית כשהשרת יחזור, אין צורך ללחוץ שוב.`, ctl);
+        };
+        const onOnline = () => finish();
+        const finish = () => { clearInterval(tick); clearTimeout(timer); window.removeEventListener('online', onOnline); ctl.wake = null; resolve(); };
+        const tick = setInterval(paint, 1000);
+        const timer = setTimeout(finish, ms);
+        window.addEventListener('online', onOnline);
+        ctl.wake = finish;
+        paint();
+    });
+}
+
+function cancelAuthRetry() {
+    const ctl = _authRetryCtl;
+    if (!ctl) return;
+    ctl.cancelled = true;
+    if (ctl.wake) ctl.wake();
+    hideAuthError();
+}
+
+// Is the Auth server answering at all? (GET /auth/v1/health — no credentials, no database work.)
+async function _authServerUp(timeoutMs = 8000) {
+    if (typeof SUPABASE_URL === 'undefined' || typeof SUPABASE_ANON_KEY === 'undefined') return true;
+    const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const t = ac ? setTimeout(() => ac.abort(), timeoutMs) : null;
+    try {
+        const r = await fetch(`${SUPABASE_URL}/auth/v1/health`, { headers: { apikey: SUPABASE_ANON_KEY }, cache: 'no-store', signal: ac ? ac.signal : undefined });
+        return r.ok;
+    } catch (e) {
+        return false;
+    } finally { if (t) clearTimeout(t); }
+}
+
+// While the login form is on screen, tell the user up front when the server is down — and when it's
+// back — instead of letting them discover it through a failed attempt. One tiny request per 20s, and
+// only while the form is visible and no sign-in is running.
+let _authStatusTimer = null, _authStatusShown = false;
+function _watchAuthServer() {
+    clearTimeout(_authStatusTimer);
+    const overlay = document.getElementById('authOverlay');
+    if (!overlay || overlay.classList.contains('hidden') || !document.getElementById('authSubmitBtn')) { _authStatusShown = false; return; }
+    if (_authInFlight) { _authStatusTimer = setTimeout(_watchAuthServer, 20000); return; }
+    _authServerUp().then((up) => {
+        if (_authInFlight) { /* a sign-in took over the notice slot */ }
+        else if (!up) {
+            showAuthNotice('שרת ההתחברות לא זמין כרגע (תקלה זמנית אצל ספק השרת). אפשר להזין פרטים וללחוץ "התחבר" — ההתחברות תושלם אוטומטית כשהשרת יחזור.');
+            _authStatusShown = true;
+        } else if (_authStatusShown) {
+            showAuthNotice('שרת ההתחברות זמין שוב — אפשר להתחבר.');
+            _authStatusShown = false;
+        }
+        _authStatusTimer = setTimeout(_watchAuthServer, up ? 60000 : 20000);
+    });
 }
 
 // Human-readable error for a thrown exception. AUTH_TIMEOUT → "the server didn't answer";
@@ -235,37 +339,60 @@ async function handleLogin() {
     hideAuthError();
     if (!email || !password) { showAuthError('נא למלא את כל השדות'); return; }
     if (!supabaseClient) { showAuthError('שירות ההזדהות לא נטען. רענן את הדף (Ctrl+Shift+R) ונסה שוב.'); return; }
+    if (!btn) return;
 
     _authInFlight = true;
-    btn.disabled = true;
-    btn.textContent = 'מתחבר...';
-    const slowHint = setTimeout(() => showAuthNotice('השרת איטי כרגע — ממשיכים לנסות להתחבר, אין צורך ללחוץ שוב.'), AUTH_SLOW_HINT_MS);
+    _authStatusShown = false;
+    const ctl = _authRetryCtl = { cancelled: false, wake: null };
+    _setAuthFormBusy(true, 'מתחבר...');
+    const started = Date.now();
+    let attempt = 0, signedIn = false;
 
     try {
         if (_pendingSignOut) await Promise.race([_pendingSignOut, new Promise(r => setTimeout(r, 8000))]);
-        const { data, error } = await _authWithTimeout(_signInPatiently(email, password));
+        while (!ctl.cancelled) {
+            attempt++;
+            const slowHint = setTimeout(() => { if (!ctl.cancelled) showAuthNotice(attempt === 1 ? 'השרת איטי כרגע — ממשיכים לנסות להתחבר, אין צורך ללחוץ שוב.' : `מתחבר… (ניסיון ${attempt})`); }, AUTH_SLOW_HINT_MS);
+            const longHint = setTimeout(() => { if (!ctl.cancelled) showAuthNotice('השרת לא עונה כרגע — ממתינים לתשובה, ההתחברות תושלם אוטומטית.'); }, AUTH_GIVE_UP_MS);
+            let res = null, thrown = null;
+            try { res = await _authWithTimeout(supabaseClient.auth.signInWithPassword({ email, password }), AUTH_ATTEMPT_CAP_MS); }
+            catch (e) { thrown = e; }
+            clearTimeout(slowHint); clearTimeout(longHint);
 
-        if (error) {
-            console.warn('[Auth] sign-in failed:', error.status, error.message);
-            showAuthError(_authResultErrorText(error));
-            btn.disabled = false;
-            btn.textContent = 'התחבר';
-            return;
+            // A late answer to an earlier attempt can already have signed in (SIGNED_IN boots the app).
+            if (window._dashboardBooted) { signedIn = true; return; }
+            if (ctl.cancelled) return;
+
+            if (res && !res.error && res.data && res.data.session) {
+                saveToken(res.data.session.access_token);
+                saveUser({ id: res.data.user.id, username: res.data.user.user_metadata?.username || res.data.user.email });
+                signedIn = true;
+                // signInWithPassword already fired SIGNED_IN, and its listener (supabase-config.js) has
+                // scheduled the dashboard boot. Booting here as well ran init() twice on every login.
+                if (!window._dashboardBooted) onAuthSuccess();
+                return;
+            }
+
+            const err = res ? res.error : null;
+            if (!thrown && !_isRetryableAuthError(err)) {      // a definite answer — show it, never retry
+                console.warn('[Auth] sign-in failed:', err && err.status, err && err.message);
+                showAuthError(_authResultErrorText(err) || 'ההתחברות נכשלה — נסה שוב.');
+                return;
+            }
+            console.warn(`[Auth] sign-in attempt ${attempt}: server unavailable —`, thrown ? thrown.message : `${err.status} ${err.message}`);
+            if (Date.now() - started > AUTH_AUTO_RETRY_MAX_MS) {
+                showAuthError('שרת ההתחברות לא זמין כבר זמן רב (תקלה זמנית אצל ספק השרת). נסה שוב מאוחר יותר.');
+                return;
+            }
+            await _authRetryWait(ctl, AUTH_RETRY_DELAYS[Math.min(attempt - 1, AUTH_RETRY_DELAYS.length - 1)], attempt);
         }
-
-        saveToken(data.session.access_token);
-        saveUser({ id: data.user.id, username: data.user.user_metadata?.username || data.user.email });
-        // signInWithPassword already fired SIGNED_IN, and its listener (supabase-config.js) has
-        // scheduled the dashboard boot. Booting here as well ran init() twice on every login.
-        if (!window._dashboardBooted) onAuthSuccess();
     } catch (e) {
         console.error('Login error:', e);
         showAuthError(_authErrorText(e));
-        btn.disabled = false;
-        btn.textContent = 'התחבר';
     } finally {
-        clearTimeout(slowHint);
+        if (_authRetryCtl === ctl) _authRetryCtl = null;
         _authInFlight = false;
+        if (!signedIn) _setAuthFormBusy(false, 'התחבר');
     }
 }
 

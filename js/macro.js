@@ -800,8 +800,18 @@ async function _supaLoadMacroData() {
     }
 }
 
+// Write only when the indicators actually changed (or the stored copy is >12h old). This upsert ran on
+// every macro refresh (~5 min per open tab) even with identical data — needless writes on the shared
+// free-tier database that login also depends on.
+function _macroSaveFingerprint(indicators) {
+    const s = JSON.stringify(indicators || {});
+    let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    return s.length + ':' + h;
+}
 async function _supaSaveMacroData(country, indicators) {
     if (!supabaseConnected || !supabaseClient) return;
+    const fpKey = 'macro_saved_fp_' + country, fp = _macroSaveFingerprint(indicators);
+    try { const prev = JSON.parse(localStorage.getItem(fpKey) || 'null'); if (prev && prev.fp === fp && Date.now() - prev.ts < 12 * 3600 * 1000) return; } catch (e) { /* no record */ }
     try {
         const { error } = await supabaseClient
             .from('macro_data')
@@ -811,7 +821,10 @@ async function _supaSaveMacroData(country, indicators) {
                 updated_at: new Date().toISOString()
             }, { onConflict: 'country' });
         if (error) console.warn('[Macro] Supabase save failed:', error.message);
-        else console.log(`[Macro] Saved ${country} indicators to Supabase`);
+        else {
+            console.log(`[Macro] Saved ${country} indicators to Supabase`);
+            try { localStorage.setItem(fpKey, JSON.stringify({ fp, ts: Date.now() })); } catch (e) { /* full */ }
+        }
     } catch (e) {
         console.warn('[Macro] Supabase save error:', e.message);
     }

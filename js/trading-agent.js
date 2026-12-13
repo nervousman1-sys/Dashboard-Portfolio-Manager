@@ -1334,6 +1334,17 @@ async function _taRunScreener(s) {
     try { await supabaseClient.from('automated_strategies').update({ status: 'ACTIVE', last_checked: new Date().toISOString(), execution_logs: logs.slice(-40), screener_state: state, updated_at: new Date().toISOString() }).eq('id', s.id); } catch (e) { }
     if (boughtNow && typeof showToast === 'function') showToast(`הסורק קנה ${boughtNow} מניות`, 'success');
 }
+// Routine results ("checked — not met", "waiting for the market to open") used to be appended and the
+// whole 40-entry log rewritten every 5 minutes, per strategy, per open tab — all night and all weekend.
+// That steady write churn on the shared free-tier database is part of what starves login. Now a routine
+// result is written at most every _TA_ROUTINE_MS (by anyone: this tab, another tab, or the server agent —
+// all bump last_checked) and REPLACES the previous routine entry instead of piling up. Real events
+// (triggered / first time a trigger is met) are still written immediately.
+const _TA_ROUTINE_MS = 30 * 60 * 1000;
+function _taRoutineDue(s) { const t = s && s.last_checked ? Date.parse(s.last_checked) : NaN; return !isFinite(t) || Date.now() - t >= _TA_ROUTINE_MS; }
+function _taLastIs(logs, kind, message) { const l = logs[logs.length - 1]; return !!(l && l.kind === kind && (message == null || l.message === message)); }
+function _taPutRoutine(logs, entry) { if (_taLastIs(logs, entry.kind)) logs[logs.length - 1] = entry; else logs.push(entry); }
+
 // Evaluate all ACTIVE strategies; on a fire, log + execute (paper-portfolio / broker) / notify.
 async function _taCheckStrategies(force) {
     if (_taChecking) return;
@@ -1381,19 +1392,24 @@ async function _taCheckStrategies(force) {
                         msg = `סימולציה: בוצעה ${actHe} של ${amtHe} ${rule.target_asset || ''}${px != null ? ` במחיר ~$${(+px).toFixed(2)}` : ''} — ${detail}`;
                     }
                 }
-                logs.push({ ts: new Date().toISOString(), kind: deferred ? 'pending' : 'triggered', message: msg });
                 try {
                     if (deferred) {
-                        // Keep monitoring — it will execute on the next check inside market hours.
-                        await supabaseClient.from('automated_strategies').update({ last_checked: new Date().toISOString(), execution_logs: logs.slice(-40), updated_at: new Date().toISOString() }).eq('id', s.id);
+                        // Keep monitoring — it will execute on the next check inside market hours. The FIRST
+                        // "trigger met, waiting for the open" is recorded at once; repeats of it are routine.
+                        const first = !_taLastIs(logs, 'pending');
+                        if (first || _taRoutineDue(s)) {
+                            _taPutRoutine(logs, { ts: new Date().toISOString(), kind: 'pending', message: msg });
+                            await supabaseClient.from('automated_strategies').update({ last_checked: new Date().toISOString(), execution_logs: logs.slice(-40), updated_at: new Date().toISOString() }).eq('id', s.id);
+                        }
                     } else {
+                        logs.push({ ts: new Date().toISOString(), kind: 'triggered', message: msg });
                         await supabaseClient.from('automated_strategies').update({ status: 'TRIGGERED', triggered_at: new Date().toISOString(), last_checked: new Date().toISOString(), execution_logs: logs, updated_at: new Date().toISOString() }).eq('id', s.id);
                     }
                 } catch (e) { }
                 if (!deferred && typeof showToast === 'function') showToast(`אסטרטגיה "${s.name}" הופעלה`, 'success');
                 if (!deferred && typeof window !== 'undefined' && typeof window.checkStockAlerts === 'function') { const dot = document.getElementById('bellDot'); if (dot) dot.style.display = 'block'; }
-            } else {
-                logs.push({ ts: new Date().toISOString(), kind: 'check', message: `נבדק — התנאים לא התקיימו (${results.map(r => r.value).join(' · ').slice(0, 120)})` });
+            } else if (_taRoutineDue(s)) {
+                _taPutRoutine(logs, { ts: new Date().toISOString(), kind: 'check', message: `נבדק — התנאים לא התקיימו (${results.map(r => r.value).join(' · ').slice(0, 120)})` });
                 try { await supabaseClient.from('automated_strategies').update({ last_checked: new Date().toISOString(), execution_logs: logs.slice(-40) }).eq('id', s.id); } catch (e) { }
             }
         }
