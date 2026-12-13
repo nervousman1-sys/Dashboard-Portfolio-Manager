@@ -1,0 +1,50 @@
+# Self-healing for the Supabase project: probe every 5 minutes; after ~3 minutes of a confirmed outage,
+# restart the project through the Management API (needs the SUPABASE_ACCESS_TOKEN repo secret; without it
+# the run only fails, which e-mails the repo owner). Logic + safety rules: .github/scripts/supabase-watchdog.mjs
+name: Supabase watchdog
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch: {}
+
+# One run at a time; a run waiting for recovery after a restart is never cancelled by the next tick.
+concurrency:
+  group: supabase-watchdog
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # Last automatic restart time (cooldown) — carried between runs in the Actions cache.
+      - name: Restore watchdog state
+        uses: actions/cache/restore@v4
+        with:
+          path: .watchdog
+          key: watchdog-state-${{ github.run_id }}
+          restore-keys: watchdog-state-
+      - name: Probe (and restart if hung)
+        id: probe
+        env:
+          SUPABASE_REF: jdebxhxaiwbtgweruznd
+          # Public anon key — the same one the website ships to every browser.
+          SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkZWJ4aHhhaXdidGd3ZXJ1em5kIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMyMTU2NjEsImV4cCI6MjA4ODc5MTY2MX0.4TPj2h_ftWi-2fIGM1y6vrcwzk3_vheBmbat3PrgjQc
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node .github/scripts/supabase-watchdog.mjs
+      - name: Save watchdog state
+        if: always() && steps.probe.outputs.restarted == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .watchdog
+          key: watchdog-state-${{ github.run_id }}
