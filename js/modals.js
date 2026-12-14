@@ -100,6 +100,11 @@ function switchModalTab(tabName) {
         if (typeof _prMount === 'function') _prMount(client.id);
     }
 
+    // Options strategies linked to THIS portfolio — fresh every time the tab opens.
+    if (tabName === 'options') {
+        if (typeof ohPortfolioMount === 'function') ohPortfolioMount(client.id);
+    }
+
     // Correlation calculator scoped to THIS portfolio (shared engine with the routed page).
     if (tabName === 'correlation') {
         if (typeof _corrMountInModal === 'function') _corrMountInModal(client.id);
@@ -550,6 +555,7 @@ async function openModal(clientId) {
             <button class="modal-tab active" data-tab="overview" onclick="switchModalTab('overview')">סקירה כללית</button>
             <button class="modal-tab" data-tab="cmlsml" onclick="switchModalTab('cmlsml')">CML / SML</button>
             <button class="modal-tab" data-tab="holdings" onclick="switchModalTab('holdings')">נכסים</button>
+            <button class="modal-tab" data-tab="options" onclick="switchModalTab('options')">אופציות</button>
             <button class="modal-tab" data-tab="sectors" onclick="switchModalTab('sectors')">נתוני תיק</button>
             <button class="modal-tab" data-tab="correlation" onclick="switchModalTab('correlation')">קורלציה</button>
             <button class="modal-tab" data-tab="pressreleases" onclick="switchModalTab('pressreleases')">הוצאות לעיתונות</button>
@@ -787,6 +793,8 @@ async function openModal(clientId) {
                 </table>
                 </div>
             </div>
+            <!-- Tab: Options — paper strategies linked to this portfolio (js/options-hub.js ohPortfolioMount) -->
+            <div class="modal-tab-content" id="tab-options"></div>
             <!-- Tab: Portfolio Data (sectors + correlation matrix) -->
             <div class="modal-tab-content" id="tab-sectors">
                 <div class="sectors-layout">
@@ -937,23 +945,40 @@ async function _loadTransactionHistory(portfolioId) {
             return;
         }
 
-        if (transactions.length === 0) {
+        // Options strategies linked to this portfolio (options_positions) — shown as their own rows
+        // ("אופציות"), read-only, never mixed into the realized-P&L card above (they're tracked apart).
+        let optRows = [];
+        if (typeof ohPortfolioHistoryRows === 'function') { try { optRows = await ohPortfolioHistoryRows(portfolioId); } catch (e) { optRows = []; } }
+        if (document.querySelector('#tab-transactions .holdings-table tbody') !== tbody) return;   // modal changed meanwhile
+        const all = transactions.concat(optRows).sort((a, b) => b.date - a.date);
+
+        if (all.length === 0) {
             tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px">אין היסטוריית פעולות</td></tr>';
             return;
         }
 
+        const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        // Ticker (bold, LTR) + full name (muted, truncated with an ellipsis in its own direction).
+        const assetCell = (t) => {
+            const tk = t.ticker && t.ticker !== '-' ? String(t.ticker) : '';
+            const nm = t.name && t.name !== tk ? String(t.name) : '';
+            if (tk) return `<div class="tx-asset"><b dir="ltr">${esc(tk)}</b>${nm ? `<bdi class="tx-asset-name" title="${esc(nm)}">${esc(nm)}</bdi>` : ''}</div>`;
+            return nm ? `<div class="tx-asset"><bdi class="tx-asset-name tx-asset-only" title="${esc(nm)}">${esc(nm)}</bdi></div>` : '';
+        };
+
         let rows = '';
-        transactions.forEach(t => {
+        all.forEach(t => {
             const dateStr = t.date.toLocaleDateString('he-IL');
-            const TYPE_LABEL_MAP = { buy: 'קנייה', sell: 'מכירה', deposit: 'הפקדה', withdraw: 'משיכה', fx: 'המרת מט"ח', tax: 'פעולת מס', bonus: 'הטבה', edit_settings: 'עדכון הגדרות', edit_holding: 'עריכת נכס' };
+            const TYPE_LABEL_MAP = { buy: 'קנייה', sell: 'מכירה', deposit: 'הפקדה', withdraw: 'משיכה', fx: 'המרת מט"ח', tax: 'פעולת מס', bonus: 'הטבה', edit_settings: 'עדכון הגדרות', edit_holding: 'עריכת נכס', option_open: 'פתיחת אופציות', option_close: 'סגירת אופציות' };
             const typeLabel = TYPE_LABEL_MAP[t.type] || t.type;
+            const badgeCls = /^option_/.test(t.type) ? 'option' : t.type;
             let pnlCell = '-';
-            if (t.type === 'sell' && t.realizedPnl !== null && t.realizedPnl !== undefined) {
+            if ((t.type === 'sell' || t.type === 'option_close') && t.realizedPnl !== null && t.realizedPnl !== undefined) {
                 const pnlClass = t.realizedPnl >= 0 ? 'positive' : 'negative';
                 const pnlSign = t.realizedPnl >= 0 ? '+' : '';
                 pnlCell = `<span class="price-change ${pnlClass}">${pnlSign}${formatCurrency(Math.abs(t.realizedPnl))}</span>`;
             } else if (t.description) {
-                pnlCell = `<span style="color:var(--text-muted);font-size:12px">${t.description}</span>`;
+                pnlCell = `<span class="tx-pnl-note">${esc(t.description)}</span>`;
             }
             const currSym = t.currency === 'ILS' ? '₪' : '$';
             const sharesDisplay = t.shares > 0 ? Number(t.shares).toLocaleString('en-US') : '-';
@@ -961,8 +986,8 @@ async function _loadTransactionHistory(portfolioId) {
             const totalDisplay = t.total > 0 ? formatCurrency(t.total, t.currency) : '-';
             rows += `<tr>
                 <td>${dateStr}</td>
-                <td><span class="transaction-badge ${t.type}">${typeLabel}</span></td>
-                <td style="font-weight:600;color:var(--text-primary)">${t.name || (t.ticker !== '-' ? t.ticker : '')}</td>
+                <td><span class="transaction-badge ${badgeCls}">${typeLabel}</span></td>
+                <td>${assetCell(t)}</td>
                 <td>${sharesDisplay}</td>
                 <td>${priceDisplay}</td>
                 <td style="font-weight:600">${totalDisplay}</td>

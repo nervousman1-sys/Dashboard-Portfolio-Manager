@@ -4502,19 +4502,32 @@ body.filter-modal-open::after {
 /* ── Column width rebalancing ──
    Squeeze price & pct columns to give quantity more room.
    With border-collapse:separate, min-width is enforced. */
+/* Scoped to the holdings tab: the history table shares .holdings-table, and these
+   position-based widths squeezed its "asset" column (3) so long names ran over "quantity".
+   :where() keeps the original specificity, so the holdings tab renders exactly as before. */
 .holdings-table .col-price,
-.holdings-table td:nth-child(2),
-.holdings-table td:nth-child(3) {
+:where(#tab-holdings) .holdings-table td:nth-child(2),
+:where(#tab-holdings) .holdings-table td:nth-child(3) {
     max-width: 85px;
     padding: 10px 5px;
     font-size: 12px;
 }
 .holdings-table .col-pct,
-.holdings-table td:nth-child(6),
-.holdings-table td:nth-child(8) {
+:where(#tab-holdings) .holdings-table td:nth-child(6),
+:where(#tab-holdings) .holdings-table td:nth-child(8) {
     max-width: 80px;
     padding: 10px 5px;
 }
+/* History: ticker + full company name; the name truncates in its own reading direction
+   (<bdi>, so "Tesla, Inc." keeps its period at the end) instead of spilling into the next column. */
+.tx-asset { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.tx-asset b { color: var(--text-primary); font-weight: 700; flex: none; }
+.tx-asset-name { min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 12px; }
+.tx-asset b + .tx-asset-name { font-weight: 400; }
+.tx-asset-only { color: var(--text-primary); font-weight: 600; font-size: inherit; }
+.tx-pnl-note { color: var(--text-muted); font-size: 12px; }
+.transaction-badge.option { background: rgba(168, 85, 247, 0.15); color: #c084fc; }
+html.day-mode .transaction-badge.option { color: #7e22ce; }
 /* Quantity column — generous min-width */
 .holdings-table .col-qty-header,
 .holdings-table td.col-quantity {
@@ -13278,3 +13291,11 @@ html.day-mode .fw-matrix td.fw-top { box-shadow: inset 0 0 0 1.5px rgba(58,50,36
     color: #e6fdff; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
 .fw-to-options:hover { background: rgba(0,229,255,0.2); }
 html.day-mode .fw-to-options { color: #0e3a44; background: rgba(8,145,178,0.12); border-color: rgba(8,145,178,0.5); }
+
+/* ── History tab on phones: the narrow fixed-layout "asset" column shows the ticker alone;
+   a name-only row (fund, cash action) truncates in its own reading direction. ── */
+@media (max-width: 768px) {
+    .tx-asset b + .tx-asset-name { display: none; }
+    .tx-asset-name { max-width: 100%; }
+    .tx-asset b { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+}

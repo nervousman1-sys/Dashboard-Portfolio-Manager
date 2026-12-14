@@ -175,10 +175,10 @@ let _ohStratSeq = 0; const _ohStrats = {};   // id → priced strategy (for acti
 
 const _ohEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const _OH_LRM = '‎';
-const _ohMoney = (v, dec = 0) => v == null || !isFinite(v) ? (v === Infinity ? 'ללא הגבלה' : v === -Infinity ? 'ללא הגבלה' : '—') : _OH_LRM + (v < 0 ? '−' : '') + '$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + _OH_LRM;
+const _ohMoney = (v, dec = 0) => v == null || !isFinite(v) ? (v === Infinity ? 'ללא הגבלה' : v === -Infinity ? 'ללא הגבלה' : '—') : _OH_LRM + (+v.toFixed(dec) < 0 ? '−' : '') + '$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + _OH_LRM;   // sign of the shown (rounded) value: never "−$0"
 const _ohPct = (v, dec = 1) => v == null || !isFinite(v) ? '—' : _OH_LRM + (v * 100).toFixed(dec) + '%' + _OH_LRM;
 const _ohMove = (pct) => pct == null || !isFinite(pct) ? '—' : _OH_LRM + '±' + pct.toFixed(1) + '%' + _OH_LRM;
-const _ohSigned = (v, dec = 1) => v == null || !isFinite(v) ? '—' : _OH_LRM + (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(dec) + '%' + _OH_LRM;
+const _ohSigned = (v, dec = 1) => { if (v == null || !isFinite(v)) return '—'; const r = +(+v).toFixed(dec); return _OH_LRM + (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r).toFixed(dec) + '%' + _OH_LRM; };   // never "−0.0%"
 function _ohDate(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${+m[3]}.${+m[2]}.${m[1].slice(2)}` : ''; }
 const _ohR = () => (_ohRegime && _ohRegime.effr ? Math.round(_ohRegime.effr * 10) / 1000 : 0.04);
 
@@ -683,7 +683,6 @@ async function _ohRenderBuilder() {
         <div class="oh-card">
             <div class="oh-bld-row">
                 <div class="oh-search"><label>נכס</label><input id="ohBldSym" type="search" autocomplete="off" value="${_ohEsc(b.symbol)}" placeholder="סימול או שם חברה, לדוגמה AAPL" oninput="_ohSuggest(this.value,'builder')" onkeydown="if(event.key==='Enter')ohOpenBuilder(this.value)"><div class="oh-sugg" id="ohSugg-builder" hidden></div></div>
-                <div><label>פקיעה</label><select id="ohBldExp" onchange="ohBuilderExpiry(this.value)" ${b.chain ? '' : 'disabled'}>${b.chain ? b.chain.expirations.filter(e => e.dte >= 1).map(e => `<option value="${e.epoch}" ${e.epoch === b.chain.expiryEpoch ? 'selected' : ''}>${_ohDate(e.date)} · ${e.dte} ימים</option>`).join('') : '<option>—</option>'}</select></div>
                 <div><label>אסטרטגיה</label><select id="ohBldTpl" onchange="ohBuilderTemplate(this.value)">${opts}</select></div>
             </div>
             <div id="ohBldOut">${b.symbol ? '<div class="oh-loading"><div class="rep-spinner"></div>טוען שרשרת אופציות…</div>' : '<div class="oh-empty">בחר נכס כדי לבנות אסטרטגיה — אפשר גם מכפתור "בונה" בסורק.</div>'}</div>
@@ -706,12 +705,135 @@ async function _ohRenderBuilder() {
 }
 async function ohBuilderExpiry(epoch) {
     const b = _ohBuilder;
-    try { b.chain = await _ohChain(b.symbol, +epoch); b.legs = []; _ohRenderBuilder(); } catch (e) { }
+    const box = document.querySelector('#ohBldOut .oh-chain'); if (box) box.classList.add('is-loading');
+    try { b.chain = await _ohChain(b.symbol, +epoch); b.legs = []; _ohRenderBuilder(); }
+    catch (e) { if (box) box.classList.remove('is-loading'); if (typeof showToast === 'function') showToast('טעינת הפקיעה נכשלה — נסה שוב.', 'error'); }
 }
 function ohBuilderTemplate(t) { _ohBuilder.template = t; if (t !== 'custom') { _ohBuilder.legs = []; } _ohRenderBuilder(); }
+
+// Name a hand-built leg set when it IS one of the platform's strategies (equal sizes, textbook shape), so a
+// spread picked off the chain is saved and shown as "מרווח שורי ב-Call", not as a nameless custom mix.
+function _ohDetectTemplate(legs) {
+    const opt = (legs || []).filter(l => l.kind !== 'stock'), stock = (legs || []).filter(l => l.kind === 'stock');
+    if (!opt.length || stock.length > 1) return null;
+    const q = opt[0].qty;
+    if (opt.some(l => l.qty !== q)) return null;
+    const C = (l) => l.kind === 'call', P = (l) => l.kind === 'put', B = (l) => l.side > 0, S = (l) => l.side < 0;
+    if (stock.length) {
+        const st = stock[0], o = opt[0];
+        if (opt.length !== 1 || st.side <= 0 || st.qty !== 100 * q) return null;
+        return C(o) && S(o) ? 'covered_call' : P(o) && B(o) ? 'protective_put' : null;
+    }
+    if (opt.length === 1) { const o = opt[0]; return B(o) ? (C(o) ? 'long_call' : 'long_put') : P(o) ? 'cash_secured_put' : null; }
+    if (opt.length === 2) {
+        const [a, b] = opt;
+        if (a.kind === b.kind && a.side !== b.side && a.strike !== b.strike) {
+            const buy = B(a) ? a : b, sell = B(a) ? b : a;
+            if (C(a)) return buy.strike < sell.strike ? 'bull_call_spread' : 'bear_call_spread';
+            return buy.strike > sell.strike ? 'bear_put_spread' : 'bull_put_spread';
+        }
+        return a.kind !== b.kind && B(a) && B(b) && a.strike === b.strike ? 'long_straddle' : null;
+    }
+    if (opt.length === 4) {
+        const o = opt.slice().sort((x, y) => x.strike - y.strike);
+        const [lp, sp, sc, lc] = o;
+        return P(lp) && B(lp) && P(sp) && S(sp) && C(sc) && S(sc) && C(lc) && B(lc) && sp.strike < sc.strike ? 'iron_condor' : null;
+    }
+    return null;
+}
+function _ohSyncTemplate() {
+    const b = _ohBuilder;
+    b.template = _ohDetectTemplate(b.legs) || 'custom';
+    const sel = document.getElementById('ohBldTpl'); if (sel) sel.value = b.template;
+}
+
+// ── The option chain, laid out like a broker's: Calls | Strike | Puts for one expiration ──
+// Calls on the left and puts on the right (dir=ltr, the convention on every trading platform), bid/ask
+// next to the strike. Ask = buy, Bid = sell: each tap adds that contract as a leg (same side again → +1,
+// opposite side → −1). In-the-money cells are tinted; a line marks the underlying's price.
+let _ohChainWin = 'all';          // strikes around the money: 'all' | '10' | '20'
+let _ohChainCentered = '';        // chain already scrolled to the money (once per symbol/expiry/window)
+const _ohNum = (v, d) => { if (v == null || !isFinite(v)) return '—'; const t = (+v).toFixed(d); return /^-0\.?0*$/.test(t) ? t.slice(1) : t; };   // no "-0.00"
+const _ohCount = (n) => !n ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n);
+const _ohStrike = (k) => (+k).toLocaleString('en-US', { maximumFractionDigits: 2 });
+function _ohChainLeg(c) { return c && _ohBuilder.legs.find(l => l.kind === c.type && (l.cs && c.cs ? l.cs === c.cs : l.strike === c.k)); }
+function _ohChainHtml() {
+    const b = _ohBuilder, ch = b.chain, S = ch.price;
+    const byK = new Map();
+    const at = (k) => byK.get(k) || byK.set(k, {}).get(k);
+    (ch.calls || []).forEach(c => { at(c.k).c = c; });
+    (ch.puts || []).forEach(p => { at(p.k).p = p; });
+    let ks = [...byK.keys()].sort((x, y) => x - y);
+    const firstUp = ks.findIndex(k => k >= S);
+    if (_ohChainWin !== 'all') { const n = +_ohChainWin, i0 = firstUp < 0 ? ks.length : firstUp; ks = ks.slice(Math.max(0, i0 - n), i0 + n); }
+    const quote = (c, side, itm) => {
+        const cls = `oh-ch-q${itm ? ' itm' : ''}`;
+        if (!c) return `<td class="${cls}"></td>`;
+        const px = side > 0 ? c.ask : c.bid, l = _ohChainLeg(c), mine = l && l.side === side;
+        const what = `${side > 0 ? 'קנייה' : 'מכירה'} ${c.type === 'call' ? 'Call' : 'Put'} ${_ohStrike(c.k)}`;
+        return `<td class="${cls}"><button type="button" class="oh-q ${side > 0 ? 'oh-q-ask' : 'oh-q-bid'}${mine ? (side > 0 ? ' is-buy' : ' is-sell') : ''}" data-t="${c.type}" data-k="${c.k}" data-s="${side}"${c.mid > 0 ? '' : ' disabled'} aria-label="${what} ב-${px > 0 ? px.toFixed(2) : 'אין ציטוט'}" title="${c.mid > 0 ? what : 'אין ציטוט לחוזה הזה'}">${px > 0 ? px.toFixed(2) : '—'}${mine ? `<i>${side > 0 ? '+' : '−'}${l.qty}</i>` : ''}</button></td>`;
+    };
+    const stat = (c, f, itm, cls) => `<td class="${cls}${itm ? ' itm' : ''}">${c ? f(c) : ''}</td>`;
+    const iv = (c) => c.iv ? (c.iv * 100).toFixed(1) + '%' : '—', dl = (c) => _ohNum(c.delta, 2), vol = (c) => _ohCount(c.vol), oi = (c) => _ohCount(c.oi);
+    let body = '', spotDone = false;
+    const spotRow = `<tr class="oh-ch-spot"><td colspan="13"><span>${_ohEsc(b.symbol)} ${_ohMoney(S, 2)}</span></td></tr>`;
+    for (const k of ks) {
+        if (!spotDone && k >= S) { body += spotRow; spotDone = true; }
+        const { c, p } = byK.get(k), cItm = k < S, pItm = k > S;
+        const has = _ohChainLeg(c) || _ohChainLeg(p);
+        body += `<tr${has ? ' class="oh-ch-has"' : ''}>`
+            + stat(c, oi, cItm, 'oh-ch-x') + stat(c, vol, cItm, 'oh-ch-x') + stat(c, iv, cItm, 'oh-ch-x2') + stat(c, dl, cItm, 'oh-ch-x3')
+            + quote(c, -1, cItm) + quote(c, 1, cItm)
+            + `<th scope="row" class="oh-ch-k">${_ohStrike(k)}</th>`
+            + quote(p, -1, pItm) + quote(p, 1, pItm)
+            + stat(p, dl, pItm, 'oh-ch-x3') + stat(p, iv, pItm, 'oh-ch-x2') + stat(p, vol, pItm, 'oh-ch-x') + stat(p, oi, pItm, 'oh-ch-x')
+            + '</tr>';
+    }
+    if (!spotDone) body += spotRow;
+    const win = (v, label) => `<button type="button" class="oh-chip${_ohChainWin === v ? ' active' : ''}" aria-pressed="${_ohChainWin === v}" onclick="ohChainWindow('${v}')">${label}</button>`;
+    const exps = (ch.expirations || []).filter(e => e.dte >= 1).map(e => `<button type="button" class="oh-exp${e.epoch === ch.expiryEpoch ? ' active' : ''}" aria-pressed="${e.epoch === ch.expiryEpoch}" onclick="ohBuilderExpiry(${e.epoch})"><b>${_ohDate(e.date)}</b><span>${e.dte} ימים</span></button>`).join('');
+    const head = `<tr><th class="oh-ch-x" title="פוזיציות פתוחות (Open Interest)">OI</th><th class="oh-ch-x" title="מחזור המסחר היום">מחזור</th><th class="oh-ch-x2" title="תנודתיות גלומה">IV</th><th class="oh-ch-x3" title="דלתא">Δ</th><th title="מחיר ביקוש — לחיצה מוסיפה מכירה">Bid</th><th title="מחיר היצע — לחיצה מוסיפה קנייה">Ask</th>`
+        + `<th class="oh-ch-k">סטרייק</th>`
+        + `<th title="מחיר ביקוש — לחיצה מוסיפה מכירה">Bid</th><th title="מחיר היצע — לחיצה מוסיפה קנייה">Ask</th><th class="oh-ch-x3" title="דלתא">Δ</th><th class="oh-ch-x2" title="תנודתיות גלומה">IV</th><th class="oh-ch-x" title="מחזור המסחר היום">מחזור</th><th class="oh-ch-x" title="פוזיציות פתוחות (Open Interest)">OI</th></tr>`;
+    return `<div class="oh-chain">
+        <div class="oh-exps" aria-label="תאריך פקיעה">${exps}</div>
+        <div class="oh-ch-bar">
+            <span class="oh-ch-legend">לחיצה על <b>Ask</b> מוסיפה קנייה, על <b>Bid</b> — מכירה. רקע מודגש = בתוך הכסף.</span>
+            <span class="oh-ch-win">סטרייקים ${win('10', '±10')}${win('20', '±20')}${win('all', 'הכל')}</span>
+        </div>
+        <div class="oh-ch-sides" dir="ltr"><span>Calls</span><span>Puts</span></div>
+        <div class="oh-ch-scroll"><table class="oh-ch" dir="ltr" onclick="ohChainClick(event)"><thead>${head}</thead><tbody>${body}</tbody></table></div>
+    </div>`;
+}
+function ohChainClick(ev) {
+    const btn = ev.target.closest('button.oh-q');
+    if (!btn || btn.disabled) return;
+    ohChainPick(btn.dataset.t, +btn.dataset.k, +btn.dataset.s);
+}
+function ohChainPick(type, k, side) {
+    const b = _ohBuilder, ch = b.chain; if (!ch) return;
+    const c = (type === 'call' ? ch.calls : ch.puts).find(x => x.k === k);
+    if (!c || !(c.mid > 0)) return;
+    const i = b.legs.findIndex(l => l.kind === type && (l.cs && c.cs ? l.cs === c.cs : l.strike === k));
+    if (i >= 0) {
+        const l = b.legs[i];
+        if (l.side === side) l.qty = Math.min(100, l.qty + 1);
+        else if (l.qty > 1) l.qty -= 1;
+        else b.legs.splice(i, 1);
+    } else {
+        if (b.legs.length >= 6) { if (typeof showToast === 'function') showToast('עד 6 רגליים באסטרטגיה', 'info'); return; }
+        b.legs.push(_ohLeg(c, side, 1));
+    }
+    _ohSyncTemplate();
+    _ohPaintBuilder();
+}
+function ohChainWindow(v) { _ohChainWin = v; _ohPaintBuilder(); }
+function ohLegsClear() { const b = _ohBuilder; b.legs = []; b.template = 'custom'; const sel = document.getElementById('ohBldTpl'); if (sel) sel.value = 'custom'; _ohPaintBuilder(); }
 function _ohPaintBuilder() {
     const b = _ohBuilder, ch = b.chain, out = document.getElementById('ohBldOut');
     if (!out) return;
+    const prevScroll = out.querySelector('.oh-ch-scroll'), prevTop = prevScroll ? prevScroll.scrollTop : null;
+    const prevExps = out.querySelector('.oh-exps'), prevExpsLeft = prevExps ? prevExps.scrollLeft : null;
     const strikes = (type) => (type === 'call' ? ch.calls : ch.puts).filter(c => c.mid > 0).map(c => c.k);
     const legRows = b.legs.map((l, i) => l.kind === 'stock'
         ? `<div class="oh-leg-ed"><select onchange="ohLegEdit(${i},'side',this.value)"><option value="1" ${l.side > 0 ? 'selected' : ''}>קנייה</option><option value="-1" ${l.side < 0 ? 'selected' : ''}>מכירה</option></select><span class="oh-leg-kind">מניות</span><span></span><input type="number" min="1" max="10000" value="${l.qty}" onchange="ohLegEdit(${i},'qty',this.value)"><span class="oh-muted">@ ${_ohMoney(l.premium, 2)}</span><button class="oh-x" title="הסר" onclick="ohLegRemove(${i})">✕</button></div>`
@@ -723,14 +845,27 @@ function _ohPaintBuilder() {
     const s = b.legs.length ? _ohPrice(b.symbol, b.template === 'custom' ? 'custom' : b.template, b.legs.map(l => ({ ...l })), ch, { name: (ch.val || {}).name }) : null;
     out.innerHTML = `
         <div class="oh-bld-quote"><b>${_ohEsc(b.symbol)}</b> <bdi>${_ohEsc((ch.val || {}).name || '')}</bdi> · ${_ohMoney(ch.price, 2)} · HV20 ${_ohPct(ch.hv20)} · פקיעה ${_ohDate(ch.expiry)} · ${_ohTvLink(_ohTvChain(b.symbol, (ch.val || {}).exchange), 'שרשרת האופציות ב-TradingView')}</div>
-        <div class="oh-legs-ed">${legRows || '<div class="oh-muted">אין רגליים</div>'}</div>
-        <div class="oh-leg-add"><button class="oh-btn oh-btn-ghost" onclick="ohLegAdd('call')">+ Call</button><button class="oh-btn oh-btn-ghost" onclick="ohLegAdd('put')">+ Put</button><button class="oh-btn oh-btn-ghost" onclick="ohLegAdd('stock')">+ 100 מניות</button></div>
+        ${_ohChainHtml()}
+        <div class="oh-sub">רגלי האסטרטגיה</div>
+        <div class="oh-legs-ed">${legRows || '<div class="oh-muted">אין רגליים — בחר חוזים מהשרשרת (Ask לקנייה, Bid למכירה) או הוסף כאן.</div>'}</div>
+        <div class="oh-leg-add"><button class="oh-btn oh-btn-ghost" onclick="ohLegAdd('call')">+ Call</button><button class="oh-btn oh-btn-ghost" onclick="ohLegAdd('put')">+ Put</button><button class="oh-btn oh-btn-ghost" onclick="ohLegAdd('stock')">+ 100 מניות</button>${b.legs.length ? '<button class="oh-btn oh-btn-ghost" onclick="ohLegsClear()">נקה רגליים</button>' : ''}</div>
         ${s ? _ohStratCard(s, false).replace('<div class="oh-chart">', '<div class="oh-chart oh-chart-lg">') : ''}`;
     if (s) _ohDrawPayoff(s, 'ohc-' + s.id, true);
+    // Keep the chain where the user was; the first time a chain is shown, centre it on the money.
+    const sc = out.querySelector('.oh-ch-scroll'), ex = out.querySelector('.oh-exps');
+    const key = `${b.symbol}|${ch.expiryEpoch}|${_ohChainWin}`, same = _ohChainCentered === key && prevTop != null;
+    _ohChainCentered = key;
+    if (sc) {
+        if (same) sc.scrollTop = prevTop;
+        else { const spot = sc.querySelector('.oh-ch-spot'); if (spot) sc.scrollTop = Math.max(0, spot.getBoundingClientRect().top - sc.getBoundingClientRect().top - sc.clientHeight / 2); }
+    }
+    if (ex) {
+        if (same && prevExpsLeft != null) ex.scrollLeft = prevExpsLeft;
+        else { const a = ex.querySelector('.oh-exp.active'); if (a) ex.scrollLeft += a.getBoundingClientRect().left - ex.getBoundingClientRect().left - (ex.clientWidth - a.offsetWidth) / 2; }
+    }
 }
 function ohLegEdit(i, field, val) {
     const b = _ohBuilder, l = b.legs[i]; if (!l) return;
-    b.template = 'custom'; const sel = document.getElementById('ohBldTpl'); if (sel) sel.value = 'custom';
     if (field === 'side') l.side = +val > 0 ? 1 : -1;
     else if (field === 'qty') l.qty = Math.max(1, Math.min(l.kind === 'stock' ? 10000 : 100, parseInt(val, 10) || 1));
     else if (field === 'kind' || field === 'strike') {
@@ -740,23 +875,24 @@ function ohLegEdit(i, field, val) {
         const c = list.filter(x => x.mid > 0).reduce((best, x) => (!best || Math.abs(x.k - k) < Math.abs(best.k - k) ? x : best), null);
         if (c) Object.assign(l, _ohLeg(c, l.side, l.qty));
     }
+    _ohSyncTemplate();
     _ohPaintBuilder();
 }
 function ohLegAdd(kind) {
     const b = _ohBuilder; if (!b.chain) return;
-    b.template = 'custom'; const sel = document.getElementById('ohBldTpl'); if (sel) sel.value = 'custom';
     if (b.legs.length >= 6) { if (typeof showToast === 'function') showToast('עד 6 רגליים באסטרטגיה', 'info'); return; }
     if (kind === 'stock') b.legs.push({ kind: 'stock', side: 1, qty: 100, premium: b.chain.price });
     else { const c = _ohPick(b.chain, kind, 0.5); if (c) b.legs.push(_ohLeg(c, 1)); }
+    _ohSyncTemplate();
     _ohPaintBuilder();
 }
-function ohLegRemove(i) { _ohBuilder.legs.splice(i, 1); _ohBuilder.template = 'custom'; _ohPaintBuilder(); }
+function ohLegRemove(i) { _ohBuilder.legs.splice(i, 1); _ohSyncTemplate(); _ohPaintBuilder(); }
 
 // ═════ EXECUTION: paper book + broker ticket ═════
 function _ohPanel(id) { const p = document.getElementById('ohp-' + id); if (p) { p.hidden = false; } return p; }
 function ohPaperOpen(id) {
     const s = _ohStrats[id], p = _ohPanel(id); if (!s || !p) return;
-    const pfs = ((typeof clients !== 'undefined' && clients) || []).map(c => `<option value="${c.id}">${_ohEsc(c.name)}</option>`).join('');
+    const pfs = ((typeof clients !== 'undefined' && clients) || []).map(c => `<option value="${c.id}"${c.id === _ohPreferredPf ? ' selected' : ''}>${_ohEsc(c.name)}</option>`).join('');
     p.innerHTML = `
         <div class="oh-exec">
             <div class="oh-exec-row"><label>כמות (יחידות אסטרטגיה)</label><input type="number" id="ohq-${id}" min="1" max="100" value="1" oninput="_ohExecPreview('${id}')"></div>
@@ -790,8 +926,10 @@ async function ohPaperConfirm(id) {
         const { error } = await _ohWithTimeout(supabaseClient.from('options_positions').insert(row), 15000);
         if (error) throw error;
         _ohBook = null;
+        if (row.portfolio_id) delete _ohPfCache[row.portfolio_id];
         const p = document.getElementById('ohp-' + id);
-        if (p) p.innerHTML = `<div class="oh-ok">בוצע בתיק הנייר: ${q} × ${(OH_STRATS[s.tpl] || {}).he || 'אסטרטגיה'} על ${_ohEsc(s.symbol)}. <button class="oh-link" onclick="ohSetTab('book')">לתיק שלי</button></div>`;
+        const pfName = row.portfolio_id && typeof clients !== 'undefined' ? (clients.find(c => c.id === row.portfolio_id) || {}).name : '';
+        if (p) p.innerHTML = `<div class="oh-ok">בוצע בתיק הנייר: ${q} × ${(OH_STRATS[s.tpl] || {}).he || 'אסטרטגיה'} על ${_ohEsc(s.symbol)}. <button class="oh-link" onclick="ohSetTab('book')">לתיק שלי</button>${pfName ? `<button class="oh-link" onclick="ohShowInPortfolio(${row.portfolio_id})">הצג בתיק ${_ohEsc(pfName)}</button>` : ''}</div>`;
         if (typeof showToast === 'function') showToast('האסטרטגיה נוספה לתיק הנייר', 'success');
     } catch (e) {
         console.warn('[Options] paper insert failed:', e && e.message);
@@ -883,19 +1021,20 @@ function _ohBookRow(x) {
             ${x.status === 'open' ? `<button class="oh-btn oh-btn-ghost" id="ohcl-${x.id}" onclick="ohCloseBook(${x.id})" disabled>סגור במחיר נוכחי</button>` : `<button class="oh-x" title="מחק מההיסטוריה" onclick="ohDeleteBook(${x.id})">✕</button>`}</div>
     </div>`;
 }
-// Current value (what closing would bring) per strategy unit: Σ side·qty·mult·mid_now.
-async function _ohMarkBook(open) {
-    let totalPnl = 0, priced = 0;
-    const groups = {};
+// Current value (what closing would bring) per strategy unit: Σ side·qty·mult·mid_now — shared by the
+// options page ("התיק שלי") and the portfolio window's "אופציות" tab. One chain fetch per symbol+expiry.
+// → { [id]: { ok, val, pnl, expired, spot, greeks?, tv? } }   (ok:false + failed → the chain fetch failed)
+async function _ohValuePositions(open) {
+    const res = {}, groups = {};
     for (const x of open) { const k = x.symbol + '|' + x.expiry; (groups[k] = groups[k] || []).push(x); }
     await Promise.all(Object.entries(groups).map(async ([k, rows]) => {
         const [sym, exp] = k.split('|');
-        let ch = null;
         try {
             const first = await _ohChain(sym);
             const e = (first.expirations || []).find(z => z.date === exp);
-            ch = e ? (e.epoch === first.expiryEpoch ? first : await _ohChain(sym, e.epoch)) : null;
+            const ch = e ? (e.epoch === first.expiryEpoch ? first : await _ohChain(sym, e.epoch)) : null;
             const expired = exp < new Date().toISOString().slice(0, 10);
+            const find = (l) => { const list = l.kind === 'call' ? ch.calls : ch.puts; return list.find(z => z.cs === l.cs) || list.find(z => z.k === l.strike); };
             for (const x of rows) {
                 let val = 0, ok = true;
                 for (const l of x.legs || []) {
@@ -903,54 +1042,209 @@ async function _ohMarkBook(open) {
                     let px;
                     if (l.kind === 'stock') px = first.price;
                     else if (expired || !ch) px = l.kind === 'call' ? Math.max(0, first.price - l.strike) : Math.max(0, l.strike - first.price);   // settled at intrinsic
-                    else { const c = (l.kind === 'call' ? ch.calls : ch.puts).find(z => z.cs === l.cs) || (l.kind === 'call' ? ch.calls : ch.puts).find(z => z.k === l.strike); px = c ? c.mid : null; }
+                    else { const c = find(l); px = c ? c.mid : null; }
                     if (px == null) { ok = false; break; }
                     val += m * px;
                 }
-                const el = document.getElementById('ohm-' + x.id), btn = document.getElementById('ohcl-' + x.id);
-                if (!ok) { if (el) el.textContent = 'אין מחיר עדכני לרגל אחת'; continue; }
-                const pnl = (val - x.open_value) * x.quantity;
-                _ohBookMarks[x.id] = val; totalPnl += pnl; priced++;
-                if (el) { el.className = pnl >= 0 ? 'oh-up' : 'oh-down'; el.innerHTML = `שווי ${_ohMoney(val * x.quantity)} · רווח/הפסד ${_ohMoney(pnl)}${expired ? ' · פג תוקף' : ''}`; }
-                // Live position greeks — each leg at its CURRENT implied vol on today's chain.
-                const gEl = document.getElementById('ohg-' + x.id);
-                if (gEl && ch && !expired) {
-                    const legsNow = (x.legs || []).map(l => {
-                        if (l.kind === 'stock') return l;
-                        const c = (l.kind === 'call' ? ch.calls : ch.puts).find(z => z.cs === l.cs) || (l.kind === 'call' ? ch.calls : ch.puts).find(z => z.k === l.strike);
-                        return Object.assign({}, l, { iv: (c && c.iv) || l.iv || 0.3 });
-                    });
-                    const g = window.FinxOptMath.strategyGreeks(legsNow, first.price, ch.T, ch.r || _ohR(), 0);
-                    gEl.innerHTML = ['delta', 'gamma', 'theta', 'vega', 'rho'].map(k => { const m = OH_GREEKS.find(z => z.k === k); return `<span title="${_ohEsc(m.he + ' — ' + m.unit)}"><b>${m.sym}</b> ${_ohGreekFmt(k, g[k] * x.quantity)}</span>`; }).join('');
+                if (!ok) { res[x.id] = { ok: false }; continue; }
+                const r = { ok: true, val, pnl: (val - x.open_value) * x.quantity, expired, spot: first.price };
+                if (ch && !expired) {
+                    // Live position greeks — each leg at its CURRENT implied vol on today's chain.
+                    const legsNow = (x.legs || []).map(l => l.kind === 'stock' ? l : Object.assign({}, l, { iv: ((find(l) || {}).iv) || l.iv || 0.3 }));
+                    r.greeks = window.FinxOptMath.strategyGreeks(legsNow, first.price, ch.T, ch.r || _ohR(), 0);
+                    // TradingView: the position itself, pre-built in its strategy builder (same series, strikes, size).
+                    r.tv = _ohTvStrategy(sym, (first.val || {}).exchange, x.legs, _ohStrikeList(ch), x.quantity);
                 }
-                // TradingView: the position itself, pre-built in its strategy builder (same series, strikes, size).
-                const tvEl = document.getElementById('ohtv-' + x.id);
-                if (tvEl && ch && !expired) { const u = _ohTvStrategy(sym, (first.val || {}).exchange, x.legs, _ohStrikeList(ch), x.quantity); if (u) tvEl.innerHTML = _ohTvLink(u, 'האסטרטגיה ב-TradingView', 'oh-tv-sm'); }
-                if (btn) btn.disabled = false;
+                res[x.id] = r;
             }
-        } catch (e) { rows.forEach(x => { const el = document.getElementById('ohm-' + x.id); if (el) el.textContent = 'התמחור נכשל כרגע'; }); }
+        } catch (e) { rows.forEach(x => { res[x.id] = { ok: false, failed: true }; }); }
     }));
+    return res;
+}
+async function _ohMarkBook(open) {
+    const res = await _ohValuePositions(open);
+    let totalPnl = 0, priced = 0;
+    for (const x of open) {
+        const r = res[x.id] || {}, el = document.getElementById('ohm-' + x.id), btn = document.getElementById('ohcl-' + x.id);
+        if (!r.ok) { if (el) el.textContent = r.failed ? 'התמחור נכשל כרגע' : 'אין מחיר עדכני לרגל אחת'; continue; }
+        _ohBookMarks[x.id] = r.val; totalPnl += r.pnl; priced++;
+        if (el) { el.className = r.pnl >= 0 ? 'oh-up' : 'oh-down'; el.innerHTML = `שווי ${_ohMoney(r.val * x.quantity)} · רווח/הפסד ${_ohMoney(r.pnl)}${r.expired ? ' · פג תוקף' : ''}`; }
+        const gEl = document.getElementById('ohg-' + x.id);
+        if (gEl && r.greeks) gEl.innerHTML = ['delta', 'gamma', 'theta', 'vega', 'rho'].map(k => { const m = OH_GREEKS.find(z => z.k === k); return `<span title="${_ohEsc(m.he + ' — ' + m.unit)}"><b>${m.sym}</b> ${_ohGreekFmt(k, r.greeks[k] * x.quantity)}</span>`; }).join('');
+        const tvEl = document.getElementById('ohtv-' + x.id);
+        if (tvEl && r.tv) tvEl.innerHTML = _ohTvLink(r.tv, 'האסטרטגיה ב-TradingView', 'oh-tv-sm');
+        if (btn) btn.disabled = false;
+    }
     const sum = document.getElementById('ohBookSum');
     if (sum) sum.innerHTML = open.length ? `${open.length} פוזיציות פתוחות · רווח/הפסד פתוח: <b class="${totalPnl >= 0 ? 'oh-up' : 'oh-down'}">${_ohMoney(totalPnl)}</b>${priced < open.length ? ' <span class="oh-muted">(חלק מהפוזיציות לא תומחרו)</span>' : ''}` : 'אין פוזיציות פתוחות.';
 }
-async function ohCloseBook(id) {
-    const x = (_ohBook || []).find(z => z.id === id), val = _ohBookMarks[id];
-    if (!x || val == null) return;
-    if (!confirm(`לסגור את ${x.symbol} במחיר הנוכחי? רווח/הפסד: ${((val - x.open_value) * x.quantity).toFixed(0)}$`)) return;
-    if (!(await ensureSupabaseReady())) { if (typeof showToast === 'function') showToast('אין כרגע חיבור לשרת', 'error'); return; }
-    const { error } = await supabaseClient.from('options_positions').update({ status: 'closed', close_value: +val.toFixed(2), realized_pnl: +((val - x.open_value) * x.quantity).toFixed(2), closed_at: new Date().toISOString() }).eq('id', id);
-    if (error) { if (typeof showToast === 'function') showToast('הסגירה נכשלה — נסה שוב', 'error'); return; }
+// Close at the current mark (paper). Returns true when saved.
+async function _ohClosePosition(x, val) {
+    if (!x || val == null) return false;
+    if (!confirm(`לסגור את ${x.symbol} במחיר הנוכחי? רווח/הפסד: ${((val - x.open_value) * x.quantity).toFixed(0)}$`)) return false;
+    if (!(await ensureSupabaseReady())) { if (typeof showToast === 'function') showToast('אין כרגע חיבור לשרת', 'error'); return false; }
+    const { error } = await supabaseClient.from('options_positions').update({ status: 'closed', close_value: +val.toFixed(2), realized_pnl: +((val - x.open_value) * x.quantity).toFixed(2), closed_at: new Date().toISOString() }).eq('id', x.id);
+    if (error) { if (typeof showToast === 'function') showToast('הסגירה נכשלה — נסה שוב', 'error'); return false; }
+    if (x.portfolio_id) delete _ohPfCache[x.portfolio_id];
     if (typeof showToast === 'function') showToast('הפוזיציה נסגרה', 'success');
-    _ohRenderBook();
+    return true;
+}
+async function ohCloseBook(id) {
+    const x = (_ohBook || []).find(z => z.id === id);
+    if (await _ohClosePosition(x, _ohBookMarks[id])) _ohRenderBook();
 }
 async function ohDeleteBook(id) {
     if (!confirm('למחוק את הפוזיציה הסגורה מההיסטוריה?')) return;
     if (!(await ensureSupabaseReady())) return;
+    const x = (_ohBook || []).find(z => z.id === id);
     const { error } = await supabaseClient.from('options_positions').delete().eq('id', id).eq('status', 'closed');
-    if (!error) _ohRenderBook();
+    if (!error) { if (x && x.portfolio_id) delete _ohPfCache[x.portfolio_id]; _ohRenderBook(); }
+}
+
+// ═════ PORTFOLIO WINDOW: the "אופציות" tab + option rows in "היסטוריית פעולות" ═════
+// Strategies executed in the paper book and linked to a portfolio (options_positions.portfolio_id). Shown
+// beside the portfolio — never folded into its value, cash or risk metrics (short/multi-leg exposure).
+const _ohPfCache = {};             // portfolioId → { ts, rows }
+let _ohPfMarks = {};               // position id → current value per unit (for "סגור")
+let _ohPreferredPf = null;         // portfolio the user came from → preselected when executing
+async function _ohPfPositions(pid, force) {
+    const c = _ohPfCache[pid];
+    if (!force && c && Date.now() - c.ts < 60000) return c.rows;
+    if (typeof ensureSupabaseReady !== 'function' || !(await ensureSupabaseReady())) throw new Error('offline');
+    const { data, error } = await _ohWithTimeout(supabaseClient.from('options_positions').select('*').eq('portfolio_id', pid).order('opened_at', { ascending: false }).limit(100), 12000);
+    if (error) throw error;
+    _ohPfCache[pid] = { ts: Date.now(), rows: data || [] };
+    return data || [];
+}
+const _ohStratName = (x) => (OH_STRATS[x.strategy] || { he: 'אסטרטגיה מותאמת' }).he;
+function _ohLegChips(legs) {
+    return (legs || []).map(l => {
+        const sign = l.side > 0 ? '+' : '−', cls = l.side > 0 ? 'buy' : 'sell';
+        return l.kind === 'stock'
+            ? `<span class="pfo-leg ${cls}">${sign}${l.qty} מניות</span>`
+            : `<span class="pfo-leg ${cls}" dir="ltr">${sign}${l.qty} ${l.kind === 'call' ? 'Call' : 'Put'} ${_ohStrike(l.strike)}</span>`;
+    }).join('');
+}
+const _ohLegsText = (legs) => (legs || []).map(l => l.kind === 'stock' ? `${l.side > 0 ? '+' : '−'}${l.qty} מניות` : `${l.side > 0 ? '+' : '−'}${l.qty} ${l.kind === 'call' ? 'C' : 'P'}${_ohStrike(l.strike)}`).join(', ');
+// Rows for the portfolio's history table (same shape as supaFetchTransactions rows).
+async function ohPortfolioHistoryRows(pid) {
+    const rows = await _ohPfPositions(pid);
+    const out = [];
+    for (const x of rows) {
+        const name = `${_ohStratName(x)} · ${_ohLegsText(x.legs)}`;
+        out.push({ date: new Date(x.opened_at), type: 'option_open', ticker: x.symbol, name, shares: x.quantity, price: Math.abs(+x.open_value), total: Math.abs(x.open_value * x.quantity), currency: 'USD',
+            description: (+x.open_value >= 0 ? 'עלות פתיחה' : 'זיכוי בפתיחה') + ' · תיק נייר' });
+        if (x.status === 'closed' && x.closed_at) out.push({ date: new Date(x.closed_at), type: 'option_close', ticker: x.symbol, name, shares: x.quantity, price: Math.abs(+x.close_value || 0), total: Math.abs((+x.close_value || 0) * x.quantity), currency: 'USD',
+            realizedPnl: x.realized_pnl != null ? +x.realized_pnl : null });
+    }
+    return out;
+}
+// Calendar days to expiry (US options stop trading 16:00 New York ≈ 21:00 UTC).
+function _ohDte(iso) { return Math.round((Date.parse(iso + 'T21:00:00Z') - Date.now()) / 86400000); }
+async function ohPortfolioMount(pid) {
+    const host = document.getElementById('tab-options');
+    if (!host) return;
+    host.innerHTML = '<div class="pfo-loading"><div class="rep-spinner"></div>טוען את פוזיציות האופציות של התיק…</div>';
+    let rows;
+    try { rows = await _ohPfPositions(pid, true); }
+    catch (e) {
+        if (document.getElementById('tab-options') !== host) return;
+        const why = e && e.message === 'timeout' ? 'שרת הנתונים לא מגיב כרגע.' : e && e.message === 'offline' ? 'אין כרגע חיבור לשרת.' : 'טעינת האופציות נכשלה.';
+        host.innerHTML = `<div class="pfo-empty">${why} <button class="pfo-link" onclick="ohPortfolioMount(${pid})">נסה שוב</button></div>`;
+        return;
+    }
+    if (document.getElementById('tab-options') !== host || (typeof currentModalClientId !== 'undefined' && currentModalClientId !== pid)) return;
+    const open = rows.filter(x => x.status === 'open'), closed = rows.filter(x => x.status === 'closed');
+    const goBuild = `<button class="pfo-btn" onclick="ohPortfolioGo(${pid},'builder')">+ בנה אסטרטגיה</button>`;
+    if (!rows.length) {
+        host.innerHTML = `<div class="pfo-empty-state"><b>עוד אין אופציות בתיק הזה</b><span>בנה אסטרטגיה בעמוד "אופציות ואסטרטגיות", ובביצוע בתיק נייר בחר את התיק הזה בשדה "שיוך לתיק" — היא תופיע כאן ובהיסטוריית הפעולות.</span>${goBuild}</div>`;
+        return;
+    }
+    const openCost = open.reduce((a, x) => a + x.open_value * x.quantity, 0);
+    const realized = closed.reduce((a, x) => a + (+x.realized_pnl || 0), 0);
+    const money = (v) => _ohMoney(v);
+    const openRow = (x) => {
+        const dte = _ohDte(x.expiry);
+        const dteText = dte < 0 ? 'פג תוקף' : dte === 0 ? 'פוקע היום' : `עוד ${dte} ימים`;
+        return `<tr>
+            <td class="pfo-c-sym" data-l="נכס"><b dir="ltr">${_ohEsc(x.symbol)}</b><span>${_ohStratName(x)}</span></td>
+            <td class="pfo-c-legs" data-l="רגליים"><div class="pfo-legs">${_ohLegChips(x.legs)}</div></td>
+            <td data-l="כמות">${x.quantity}×</td>
+            <td data-l="פקיעה">${_ohDate(x.expiry)}<small>${dteText}</small></td>
+            <td data-l="${+x.open_value >= 0 ? 'עלות פתיחה' : 'זיכוי בפתיחה'}">${money(Math.abs(x.open_value * x.quantity))}</td>
+            <td data-l="שווי נוכחי" id="pfov-${x.id}"><span class="pfo-wait">…</span></td>
+            <td data-l="רווח/הפסד" id="pfop-${x.id}"><span class="pfo-wait">…</span></td>
+            <td data-l="Δ דלתא" id="pfod-${x.id}"><span class="pfo-wait">…</span></td>
+            <td class="pfo-c-act"><button class="pfo-btn pfo-btn-ghost" id="pfocl-${x.id}" onclick="ohPortfolioClose(${x.id},${pid})" disabled>סגור</button><button class="pfo-btn pfo-btn-ghost" onclick="ohPortfolioGo(${pid},'book')">בעמוד האופציות</button></td>
+        </tr>`;
+    };
+    const closedRow = (x) => `<tr class="pfo-closed">
+            <td class="pfo-c-sym" data-l="נכס"><b dir="ltr">${_ohEsc(x.symbol)}</b><span>${_ohStratName(x)}</span></td>
+            <td class="pfo-c-legs" data-l="רגליים"><div class="pfo-legs">${_ohLegChips(x.legs)}</div></td>
+            <td data-l="כמות">${x.quantity}×</td>
+            <td data-l="נפתחה">${_ohDate(String(x.opened_at).slice(0, 10))}</td>
+            <td data-l="נסגרה">${x.closed_at ? _ohDate(String(x.closed_at).slice(0, 10)) : '—'}</td>
+            <td data-l="שווי בסגירה">${money(Math.abs((+x.close_value || 0) * x.quantity))}</td>
+            <td data-l="רווח/הפסד ממומש" class="${+x.realized_pnl >= 0 ? 'pfo-up' : 'pfo-down'}">${money(+x.realized_pnl || 0)}</td>
+        </tr>`;
+    const openTable = open.length ? `<div class="pfo-table-wrap"><table class="pfo-table">
+            <thead><tr><th>נכס</th><th>רגליים</th><th>כמות</th><th>פקיעה</th><th>עלות/זיכוי</th><th>שווי נוכחי</th><th>רווח/הפסד</th><th>Δ</th><th></th></tr></thead>
+            <tbody>${open.map(openRow).join('')}</tbody></table></div>` : '<div class="pfo-empty">אין פוזיציות פתוחות.</div>';
+    const closedTable = closed.length ? `<h4 class="pfo-h">סגורות</h4><div class="pfo-table-wrap"><table class="pfo-table pfo-table-closed">
+            <thead><tr><th>נכס</th><th>רגליים</th><th>כמות</th><th>נפתחה</th><th>נסגרה</th><th>שווי בסגירה</th><th>רווח/הפסד ממומש</th></tr></thead>
+            <tbody>${closed.map(closedRow).join('')}</tbody></table></div>` : '';
+    host.innerHTML = `<div class="pfo">
+        <div class="pfo-sum">
+            <div class="pfo-kpi"><span>פוזיציות פתוחות</span><b>${open.length}</b></div>
+            <div class="pfo-kpi"><span>${openCost >= 0 ? 'עלות פתיחה נטו' : 'זיכוי פתיחה נטו'}</span><b>${open.length ? money(Math.abs(openCost)) : '—'}</b></div>
+            <div class="pfo-kpi"><span>שווי נוכחי</span><b id="pfoVal">${open.length ? '…' : '—'}</b></div>
+            <div class="pfo-kpi"><span>רווח/הפסד פתוח</span><b id="pfoPnl">${open.length ? '…' : '—'}</b></div>
+            <div class="pfo-kpi"><span>רווח/הפסד ממומש</span><b class="${realized >= 0 ? 'pfo-up' : 'pfo-down'}">${closed.length ? money(realized) : '—'}</b></div>
+        </div>
+        <div class="pfo-bar"><p class="pfo-note">אסטרטגיות שבוצעו בתיק נייר ושויכו לתיק הזה, מתומחרות במחירי האמצע העדכניים. הן מוצגות בנפרד — לא נכללות בשווי התיק, במזומן ובמדדי הסיכון.</p>${goBuild}</div>
+        ${openTable}
+        ${closedTable}
+    </div>`;
+    if (!open.length) return;
+    const res = await _ohValuePositions(open);
+    if (document.getElementById('tab-options') !== host) return;
+    let tv = 0, tp = 0, n = 0;
+    _ohPfMarks = {};
+    for (const x of open) {
+        const r = res[x.id] || {}, v = document.getElementById('pfov-' + x.id), p = document.getElementById('pfop-' + x.id), d = document.getElementById('pfod-' + x.id);
+        if (!r.ok) { if (v) v.innerHTML = `<span class="pfo-wait">${r.failed ? 'התמחור נכשל' : 'אין מחיר'}</span>`; if (p) p.textContent = '—'; if (d) d.textContent = '—'; continue; }
+        _ohPfMarks[x.id] = r.val; tv += r.val * x.quantity; tp += r.pnl; n++;
+        const base = Math.abs(x.open_value * x.quantity), pct = base > 0 ? r.pnl / base * 100 : null;
+        if (v) v.innerHTML = money(r.val * x.quantity) + (r.expired ? '<small>פג תוקף</small>' : '');
+        if (p) { p.className = Math.round(r.pnl) >= 0 ? 'pfo-up' : 'pfo-down'; p.innerHTML = money(r.pnl) + (pct != null ? `<small>${_ohSigned(pct)}</small>` : ''); }
+        if (d) d.textContent = r.greeks ? _ohGreekFmt('delta', r.greeks.delta * x.quantity) : '—';
+        const btn = document.getElementById('pfocl-' + x.id); if (btn) btn.disabled = false;
+    }
+    const V = document.getElementById('pfoVal'), P = document.getElementById('pfoPnl');
+    if (V) V.innerHTML = n ? money(tv) + (n < open.length ? '<small>חלקי</small>' : '') : '—';
+    if (P) { P.className = Math.round(tp) >= 0 ? 'pfo-up' : 'pfo-down'; P.innerHTML = n ? money(tp) : '—'; }
+}
+async function ohPortfolioClose(id, pid) {
+    const x = ((_ohPfCache[pid] || {}).rows || []).find(z => z.id === id);
+    if (await _ohClosePosition(x, _ohPfMarks[id])) ohPortfolioMount(pid);
+}
+// From the options page to the portfolio window, straight onto its "אופציות" tab.
+async function ohShowInPortfolio(pid) {
+    if (typeof navigateTo === 'function') navigateTo('dashboard');
+    if (typeof openModal !== 'function') return;
+    await openModal(pid);
+    if (typeof switchModalTab === 'function' && document.getElementById('tab-options')) switchModalTab('options');
+}
+// From the portfolio window to the options page — the paper book, or the builder with this portfolio preselected.
+function ohPortfolioGo(pid, tab) {
+    _ohPreferredPf = pid;
+    _ohTab = tab === 'builder' ? 'builder' : 'book';
+    if (typeof closeModal === 'function') closeModal();
+    if (typeof navigateTo === 'function') navigateTo('options'); else openOptionsPage();
 }
 
 if (typeof window !== 'undefined') {
     Object.assign(window, { openOptionsPage, closeOptionsPage, ohSetTab, ohSetUniverse, ohAddToScan, ohIdeasFor, ohOpenBuilder, ohBuilderExpiry, ohBuilderTemplate,
-        ohLegEdit, ohLegAdd, ohLegRemove, ohPaperOpen, ohPaperConfirm, ohTicket, ohCopyTicket, ohSendBroker, ohCloseBook, ohDeleteBook, _ohRunScan, _ohSuggest, _ohExecPreview });
+        ohLegEdit, ohLegAdd, ohLegRemove, ohPaperOpen, ohPaperConfirm, ohTicket, ohCopyTicket, ohSendBroker, ohCloseBook, ohDeleteBook, _ohRunScan, _ohSuggest, _ohExecPreview,
+        ohChainClick, ohChainPick, ohChainWindow, ohLegsClear, ohPortfolioMount, ohPortfolioHistoryRows, ohPortfolioClose, ohPortfolioGo, ohShowInPortfolio });
 }
