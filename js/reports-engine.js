@@ -19,6 +19,26 @@
     const pct = (curr, prev) => (isNum(curr) && isNum(prev) && prev !== 0) ? (curr - prev) / Math.abs(prev) : null;
     const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
+    // Shared sanity guards (lib/report-sanity.js): date-matched periods + the "not comparable" rule.
+    // node: required relative to this file; browser: window.ReportSanity (loaded before this script).
+    // Resolved lazily; if it's missing the engine falls back to its previous positional behaviour.
+    let _sanity;
+    function S() {
+        if (_sanity !== undefined) return _sanity;
+        _sanity = null;
+        try {
+            if (typeof module !== 'undefined' && module.exports && typeof require === 'function') _sanity = require('../lib/report-sanity.js');
+        } catch (e) { /* fall through to the global */ }
+        if (!_sanity && root && root.ReportSanity) _sanity = root.ReportSanity;
+        return _sanity;
+    }
+
+    // The debt figure leverage is judged on: FINANCIAL debt (loans, bonds, commercial paper)
+    // when the source could separate it from lease liabilities, else the reported total.
+    const debtOf = (q) => isNum(q.financialDebt) ? q.financialDebt : (isNum(q.totalDebt) ? q.totalDebt : null);
+    // Liquid resources: cash + short-term marketable securities when known, else cash alone.
+    const liquidOf = (q) => isNum(q.cashAndShortTermInvestments) ? q.cashAndShortTermInvestments : (isNum(q.cash) ? q.cash : null);
+
     // ── Per-quarter derived metrics ──
     function quarterMetrics(q) {
         const grossMargin = div(q.grossProfit, q.revenue);
@@ -26,7 +46,10 @@
         const netMargin = div(q.netIncome, q.revenue);
         const workingCapital = (isNum(q.currentAssets) && isNum(q.currentLiabilities)) ? q.currentAssets - q.currentLiabilities : null;
         const currentRatio = div(q.currentAssets, q.currentLiabilities);
-        const debtToEquity = div(q.totalDebt, q.totalEquity);
+        const debt = debtOf(q);
+        const debtToEquity = div(debt, q.totalEquity);
+        // No bank/bond debt at all → the view shows "אין חוב פיננסי" instead of a 0.00 ratio.
+        const noFinancialDebt = q.financialDebt === 0;
         const fcf = (isNum(q.operatingCashFlow)) ? q.operatingCashFlow - Math.abs(isNum(q.capex) ? q.capex : 0) : null;
         const fcfMargin = div(fcf, q.revenue);
         const ocfToNI = div(q.operatingCashFlow, q.netIncome);
@@ -34,11 +57,12 @@
         const ebitda = isNum(q.ebitda) ? q.ebitda
             : ((isNum(q.operatingIncome) && isNum(q.dna)) ? q.operatingIncome + q.dna : null);
         const ebitdaMargin = div(ebitda, q.revenue);
-        // Net debt = total debt − cash (a negative value means net cash).
-        const netDebt = isNum(q.totalDebt) ? q.totalDebt - (isNum(q.cash) ? q.cash : 0) : null;
+        // Net debt = financial debt − (cash + short-term marketable securities). Negative = net cash.
+        const liquid = liquidOf(q);
+        const netDebt = isNum(debt) ? debt - (isNum(liquid) ? liquid : 0) : null;
         // Return on equity for the quarter (annualized ≈ ×4 at model level).
         const roe = div(q.netIncome, q.totalEquity);
-        return { grossMargin, operatingMargin, netMargin, workingCapital, currentRatio, debtToEquity, fcf, fcfMargin, ocfToNI, ebitda, ebitdaMargin, netDebt, roe };
+        return { grossMargin, operatingMargin, netMargin, workingCapital, currentRatio, debtToEquity, noFinancialDebt, fcf, fcfMargin, ocfToNI, ebitda, ebitdaMargin, netDebt, roe };
     }
 
     // Fill cells that a data source left blank but which are derivable from siblings,
@@ -59,22 +83,39 @@
     // Build the full enriched model from a normalized report (quarters newest-first).
     function buildReport(report) {
         const quarters = (report && Array.isArray(report.quarters)) ? report.quarters.slice(0, 8).map(fillDerived) : [];
+        const San = S();
+        const sanity = [];   // non-comparable % changes on the LATEST quarter (the agent logs these)
         const rows = quarters.map((q, i) => {
             const m = quarterMetrics(q);
-            const yoy = quarters[i + 4]; // same quarter last year
-            const qoq = quarters[i + 1];
+            // Same quarter last year / previous quarter, matched BY DATE (365±20 / 91±25 days) —
+            // a missing quarter no longer shifts every comparison by one row.
+            const yi = San ? San.findYoyIndex(quarters, q.date) : (i + 4 < quarters.length ? i + 4 : -1);
+            const qi = San ? San.findQoqIndex(quarters, q.date) : (i + 1 < quarters.length ? i + 1 : -1);
+            const yoy = yi >= 0 ? quarters[yi] : null;
+            const qoq = qi >= 0 ? quarters[qi] : null;
             const ym = yoy ? quarterMetrics(yoy) : null;
-            return {
-                ...q,
-                ...m,
-                yoyRevenue: yoy ? pct(q.revenue, yoy.revenue) : null,
-                yoyNetIncome: yoy ? pct(q.netIncome, yoy.netIncome) : null,
-                yoyEps: yoy ? pct(q.eps, yoy.eps) : null,
-                yoyGrossMargin: ym ? (isNum(m.grossMargin) && isNum(ym.grossMargin) ? m.grossMargin - ym.grossMargin : null) : null,
-                qoqRevenue: qoq ? pct(q.revenue, qoq.revenue) : null,
-                qoqNetIncome: qoq ? pct(q.netIncome, qoq.netIncome) : null,
-                qoqEps: qoq ? pct(q.eps, qoq.eps) : null,
+            const out = { ...q, ...m, _yoyIdx: yi, _qoqIdx: qi };
+            // % changes through the guard: |Δ| > 300% or a sign flip → null + a `<key>NC` reason
+            // the view renders as "לא בר השוואה" (with a tooltip) instead of a misleading number.
+            const change = (key, curr, base) => {
+                if (!base) { out[key] = null; return; }
+                if (!San) { out[key] = pct(curr, base); return; }
+                const c = San.pctChange(curr, base);
+                out[key] = c.value;
+                if (!c.comparable && c.reason !== 'missing') {
+                    out[key + 'NC'] = c.reason;
+                    if (c.raw != null) out[key + 'NCRaw'] = c.raw;
+                    if (i === 0) sanity.push({ field: key, reason: c.reason, raw: c.raw, curr, base, date: q.date });
+                }
             };
+            change('yoyRevenue', q.revenue, yoy && yoy.revenue);
+            change('yoyNetIncome', q.netIncome, yoy && yoy.netIncome);
+            change('yoyEps', q.eps, yoy && yoy.eps);
+            out.yoyGrossMargin = ym ? (isNum(m.grossMargin) && isNum(ym.grossMargin) ? m.grossMargin - ym.grossMargin : null) : null;
+            change('qoqRevenue', q.revenue, qoq && qoq.revenue);
+            change('qoqNetIncome', q.netIncome, qoq && qoq.netIncome);
+            change('qoqEps', q.eps, qoq && qoq.eps);
+            return out;
         });
 
         const latest = rows[0] || null;
@@ -102,7 +143,7 @@
         const score = computeScore(rows, { peTrailing, pb, beat, flags });
         const valuation = { peTrailing, pb, roeTTM, fcfYield, evToEbitda, ttmNetIncome: ttmHasFull ? ttmNetIncome : null, ttmRevenue: ttmHasFull ? ttmRevenue : null };
         const keyPoints = computeKeyPoints(rows, { beat, valuation, currency: report.currency });
-        const attentionNotes = computeAttentionNotes(rows);
+        const attentionNotes = computeAttentionNotes(rows, { currency: report.currency });
         const accountingNotes = computeAccountingNotes(rows, { currency: report.currency });
 
         return {
@@ -114,6 +155,8 @@
             industry: report.industry,
             currency: report.currency,
             price: report.price,
+            priceAsOf: report.priceAsOf || report.price_as_of || null,
+            priceLive: !!report.priceLive,
             marketCap: report.marketCap,
             beta: report.beta,
             asOf: report.asOf,
@@ -131,20 +174,34 @@
             accountingNotes,
             insiders: report.insiders || null,
             rpo: report.rpo || null,
+            sanity,
         };
     }
+    // Year-ago / previous-quarter row of rows[i] (date-matched when the sanity module is loaded).
+    const yoyRow = (rows, i) => { const r = rows[i]; return (r && typeof r._yoyIdx === 'number') ? (r._yoyIdx >= 0 ? rows[r._yoyIdx] : null) : rows[i + 4]; };
+    const qoqRow = (rows, i) => { const r = rows[i]; return (r && typeof r._qoqIdx === 'number') ? (r._qoqIdx >= 0 ? rows[r._qoqIdx] : null) : rows[i + 1]; };
 
     // ── Attention notes — sharp deteriorations worth flagging in the table area.
     // Compares the latest quarter vs the prior quarter (QoQ) and the same quarter
     // last year (YoY). severity: 'high' (steep) | 'warn'. Deterministic, no API cost.
     // Reports the FACTS of sharp deteriorations (no robotic "assessment" text — the
     // intelligent, company-specific explanation is generated by the AI, see report-ai).
-    function computeAttentionNotes(rows) {
-        const a = rows[0], qoq = rows[1], yoy = rows[4];
+    function computeAttentionNotes(rows, ctx) {
+        const a = rows[0], qoq = qoqRow(rows, 0), yoy = yoyRow(rows, 0);
         if (!a) return [];
+        const cur$ = (ctx && ctx.currency) === 'ILS' ? '₪' : ((ctx && ctx.currency) === 'USD' ? '$' : '');
+        const money = (v) => {
+            if (!isNum(v)) return '—';
+            const abs = Math.abs(v), sign = v < 0 ? '-' : '';
+            if (abs >= 1e9) return `${sign}${cur$}${(abs / 1e9).toFixed(2)}B`;
+            if (abs >= 1e6) return `${sign}${cur$}${(abs / 1e6).toFixed(1)}M`;
+            return `${sign}${cur$}${abs.toFixed(0)}`;
+        };
         const notes = [];
         const pp = (x) => (x * 100).toFixed(1);
         const QoQ = 'לעומת הרבעון הקודם', YoY = 'לעומת הרבעון המקביל אשתקד';
+        // Same ceiling as the table's "לא בר השוואה" guard (lib/report-sanity.js): a % above it is noise.
+        const MAX_CHG = (S() && S().MAX_ABS_CHANGE) || 3;
 
         // SEASONALITY-AWARE: a QoQ dip is only an alarm if the YoY (same quarter last year)
         // ALSO shows weakness. If YoY is positive/flat, the QoQ drop is seasonal — we reframe
@@ -174,7 +231,7 @@
                 if (dy != null && dy > -0.03) {
                     // YoY is flat/positive → the QoQ drop is seasonal, not a deterioration.
                     notes.push({
-                        he: `${m.subject} ${m.down} ב-${pp(-dq)}% ${QoQ}, אך זו ככל הנראה עונתיות: ${YoY} ${dy >= 0 ? m.up + ' ב-' + pp(dy) + '%' : 'כמעט ללא שינוי'} — ההשוואה הרלוונטית היא השנתית.`,
+                        he: `${m.subject} ${m.down} ב-${pp(-dq)}% ${QoQ}, אך זו ככל הנראה עונתיות: ${YoY} ${dy >= 0 ? m.up + (dy > MAX_CHG ? ' מ-' + money(yPrev) + ' ל-' + money(cur) + ' (בסיס השוואה נמוך — שינוי באחוזים לא בר השוואה)' : ' ב-' + pp(dy) + '%') : 'כמעט ללא שינוי'} — ההשוואה הרלוונטית היא השנתית.`,
                         severity: 'warn', seasonal: true,
                     });
                 } else if (dy == null) {
@@ -227,6 +284,8 @@
             add(`ההכנסות ${a.yoyRevenue >= 0 ? 'צמחו' : 'ירדו'} ב-${p1(Math.abs(a.yoyRevenue))} מול הרבעון המקביל אשתקד.`, a.yoyRevenue >= 0 ? 'pos' : 'neg');
         if (isNum(a.yoyNetIncome))
             add(`הרווח הנקי ${a.yoyNetIncome >= 0 ? 'עלה' : 'ירד'} ב-${p1(Math.abs(a.yoyNetIncome))} מול אשתקד.`, a.yoyNetIncome >= 0 ? 'pos' : 'neg');
+        else if (a.yoyNetIncomeNC === 'sign_flip' && isNum(a.netIncome))
+            add(`הרווח הנקי עבר ${a.netIncome > 0 ? 'מהפסד לרווח' : 'מרווח להפסד'} מול הרבעון המקביל אשתקד (שינוי באחוזים אינו בר השוואה).`, a.netIncome > 0 ? 'pos' : 'neg');
         if (isNum(a.netMargin))
             add(`שיעור הרווח הנקי עומד על ${p1(a.netMargin)}.`, a.netMargin >= 0.10 ? 'pos' : (a.netMargin < 0 ? 'neg' : 'neutral'));
         if (isNum(a.ebitdaMargin))
@@ -235,8 +294,10 @@
             add(`תזרים מזומנים חופשי (FCF) ${a.fcf >= 0 ? 'חיובי' : 'שלילי'} של ${money(a.fcf)} ברבעון.`, a.fcf >= 0 ? 'pos' : 'neg');
         if (isNum(ctx.valuation.roeTTM))
             add(`תשואה על ההון (ROE, שנים-עשר חודשים) ${p1(ctx.valuation.roeTTM)}.`, ctx.valuation.roeTTM >= 0.15 ? 'pos' : (ctx.valuation.roeTTM < 0 ? 'neg' : 'neutral'));
-        if (isNum(a.debtToEquity))
-            add(`מינוף (חוב/הון) ${a.debtToEquity.toFixed(2)}${isNum(a.netDebt) ? ` · חוב נטו ${money(a.netDebt)}` : ''}.`, a.debtToEquity > 2 ? 'neg' : (a.debtToEquity <= 1 ? 'pos' : 'neutral'));
+        if (a.noFinancialDebt)
+            add(`אין חוב פיננסי${isNum(a.netDebt) && a.netDebt < 0 ? ` · עודף מזומן (כולל ני"ע סחירים) של ${money(-a.netDebt)}` : ''}.`, 'pos');
+        else if (isNum(a.debtToEquity))
+            add(`מינוף (חוב פיננסי/הון) ${a.debtToEquity.toFixed(2)}${isNum(a.netDebt) ? ` · חוב נטו ${money(a.netDebt)}` : ''}.`, a.debtToEquity > 2 ? 'neg' : (a.debtToEquity <= 1 ? 'pos' : 'neutral'));
         if (isNum(a.currentRatio))
             add(`יחס שוטף ${a.currentRatio.toFixed(2)} — ${a.currentRatio >= 1.5 ? 'נזילות איתנה' : (a.currentRatio < 1 ? 'נזילות מתוחה' : 'נזילות סבירה')}.`, a.currentRatio >= 1.5 ? 'pos' : (a.currentRatio < 1 ? 'neg' : 'neutral'));
         if (isNum(ctx.valuation.peTrailing))
@@ -306,7 +367,7 @@
         };
         const notes = [];
         const add = (he, tone, tag) => notes.push({ he, tone: tone || 'neutral', tag });
-        const b = rows[1], y = rows[4];                 // prior quarter, year-ago quarter
+        const b = rows[1], y = yoyRow(rows, 0);         // prior quarter, year-ago quarter (date-matched)
         const recent = rows.slice(1, 5).filter(r => isNum(r.capex));
         const avgCapex = recent.length ? recent.reduce((s, r) => s + Math.abs(r.capex), 0) / recent.length : null;
 
@@ -346,12 +407,14 @@
             else if (taxRate > 0.4)
                 add(`שיעור מס אפקטיבי גבוה (${(taxRate * 100).toFixed(0)}%) — מכביד על הרווח הנקי.`, 'neg', 'tax_high');
         }
-        // 6) Debt raised / repaid — moves interest expense → net income.
-        if (isNum(a.totalDebt) && isNum(b?.totalDebt) && b.totalDebt > 0) {
-            const dDebt = a.totalDebt - b.totalDebt;
-            if (dDebt > b.totalDebt * 0.15)
+        // 6) Debt raised / repaid — moves interest expense → net income. Financial debt only, so a
+        //    new office lease isn't reported as "debt raised".
+        const dA = b ? debtOf(a) : null, dB = b ? debtOf(b) : null;
+        if (isNum(dA) && isNum(dB) && dB > 0) {
+            const dDebt = dA - dB;
+            if (dDebt > dB * 0.15)
                 add(`גיוס חוב נטו של ${money(dDebt)} מול הרבעון הקודם — צפוי להגדיל את הוצאות הריבית.`, 'neg', 'debt_up');
-            else if (dDebt < -b.totalDebt * 0.15)
+            else if (dDebt < -dB * 0.15)
                 add(`פירעון חוב נטו של ${money(-dDebt)} מול הרבעון הקודם — מפחית את נטל הריבית.`, 'pos', 'debt_down');
         }
         // 7) Buyback / dilution — share-count change moves EPS even at flat net income.
@@ -484,7 +547,7 @@
         // PRECISE, data-grounded conclusions (e.g. exactly why FCF/margins moved) instead of
         // generic guesses. Each line is one quarter, newest first.
         const fmtPp = (x) => isNum(x) ? (x * 100).toFixed(1) + '%' : '—';
-        const qLine = (r) => `${r.date}: הכנסה ${fmtMoney(r.revenue) || '—'} (YoY ${fmtPp(r.yoyRevenue)}), שולי-גולמי ${fmtPp(r.grossMargin)}, שולי-תפעולי ${fmtPp(r.operatingMargin)}, שולי-נקי ${fmtPp(r.netMargin)}, רווח-נקי ${fmtMoney(r.netIncome) || '—'} (YoY ${fmtPp(r.yoyNetIncome)}), תזרים-תפעולי ${fmtMoney(r.operatingCashFlow) || '—'}, CapEx ${fmtMoney(r.capex) || '—'}, FCF ${fmtMoney(r.fcf) || '—'}, מו"פ ${fmtMoney(r.rd) || '—'}, חוב ${fmtMoney(r.totalDebt) || '—'}, מזומן ${fmtMoney(r.cash) || '—'}`;
+        const qLine = (r) => `${r.date}: הכנסה ${fmtMoney(r.revenue) || '—'} (YoY ${fmtPp(r.yoyRevenue)}), שולי-גולמי ${fmtPp(r.grossMargin)}, שולי-תפעולי ${fmtPp(r.operatingMargin)}, שולי-נקי ${fmtPp(r.netMargin)}, רווח-נקי ${fmtMoney(r.netIncome) || '—'} (YoY ${fmtPp(r.yoyNetIncome)}), תזרים-תפעולי ${fmtMoney(r.operatingCashFlow) || '—'}, CapEx ${fmtMoney(r.capex) || '—'}, FCF ${fmtMoney(r.fcf) || '—'}, מו"פ ${fmtMoney(r.rd) || '—'}, חוב-פיננסי ${fmtMoney(debtOf(r)) || '—'}, מזומן+ני"ע ${fmtMoney(liquidOf(r)) || '—'}`;
         const quartersTable = rows.slice(0, 6).map(qLine).join('\n');
         return {
             company: model.companyName,

@@ -12464,6 +12464,32 @@ html.day-mode .rep-rpo-title { color: #0369a1; }
     .rep-rpo-val { font-size: 26px; }
     .rep-rpo-body { gap: 12px; }
 }
+.rep-rpo-chips { flex-wrap: wrap; }
+.rep-rpo-scope { flex: 1 1 100%; margin: 0; font-size: 12px; line-height: 1.6; color: var(--text-primary); }
+
+/* ── Report data integrity: which quarter, when published, is it behind, how fresh is the price ── */
+.rep-head-dates { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+.rep-head-dates span + span { padding-inline-start: 14px; border-inline-start: 1px solid var(--border); }
+.rep-stale {
+    display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; max-width: 680px;
+    padding: 8px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 700; line-height: 1.55;
+    color: #fcd34d; background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(245, 158, 11, 0.38);
+}
+.rep-stale-dot { flex: 0 0 auto; width: 7px; height: 7px; margin-top: 7px; border-radius: 50%; background: var(--accent-orange); }
+.rep-stale-note { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; opacity: 0.9; }
+.rep-stale-note:empty { display: none; }
+.rep-price-asof { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 600; color: var(--text-secondary); }
+.rep-price-stale { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 800; color: #fbbf24; }
+.rep-delta.rep-nc { color: #fbbf24; cursor: help; text-decoration: underline dotted; text-underline-offset: 2px; }
+.rep-rpo-chip.rep-nc,
+.rep-rpo-chip.rep-rpo-flag { color: #fcd34d; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.38); cursor: help; white-space: normal; }
+.rep-nodebt { color: var(--accent-green); font-weight: 700; font-size: 12px; }
+html.day-mode .rep-stale { color: #92400e; background: rgba(245, 158, 11, 0.12); border-color: rgba(180, 83, 9, 0.35); }
+html.day-mode .rep-price-stale,
+html.day-mode .rep-delta.rep-nc,
+html.day-mode .rep-rpo-chip.rep-nc,
+html.day-mode .rep-rpo-chip.rep-rpo-flag { color: #b45309; }
+html.day-mode .rep-nodebt { color: #047857; }
 
 /* ── Business segments — revenue by division/product/geography ── */
 .rep-seg-section { margin: 14px 0; }
@@ -13298,4 +13324,15 @@ html.day-mode .fw-to-options { color: #0e3a44; background: rgba(8,145,178,0.12);
     .tx-asset b + .tx-asset-name { display: none; }
     .tx-asset-name { max-width: 100%; }
     .tx-asset b { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+}
+
+
+/* ── Reports data-integrity labels — phone (isolated; desktop unaffected) ── */
+@media (max-width: 768px) {
+    #reportsPage .rep-head-dates { font-size: 11.5px; gap: 2px 10px; }
+    #reportsPage .rep-head-dates span + span { padding-inline-start: 10px; }
+    #reportsPage .rep-stale { font-size: 11.5px; padding: 7px 10px; }
+    #reportsPage .rep-stale-note { font-size: 10.5px; }
+    #reportsPage .rep-price-asof,
+    #reportsPage .rep-price-stale { font-size: 9.5px; }
 }
