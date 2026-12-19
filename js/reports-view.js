@@ -85,19 +85,21 @@ let _repCharts = [];          // live Chart.js instances to destroy on teardown
 let _repChartCtx = null;      // { m, cur } for the enlarge modal
 let _repBigChart = null;      // Chart.js instance inside the enlarge modal
 
-// Trend charts shown in the detail view (each is clickable to enlarge).
+// Year-over-year charts in the detail view (each is clickable to enlarge). color/dayColor = "השנה"
+// (the theme colours); yaColor/yaDayColor = "אשתקד", a neutral grey chosen per chart so the pair
+// passes the colour-blind separation check (cool grey next to the amber EBITDA in day mode).
 const _REP_CHARTS = [
-    { key: 'revenue', canvas: 'repChartRev', title: 'הכנסות', color: 'rgba(56,189,248,0.85)', dayColor: '#0284c7' },
-    { key: 'netIncome', canvas: 'repChartNi', title: 'רווח נקי', color: 'rgba(132,204,22,0.85)', dayColor: '#4d7c0f' },
-    { key: 'ebitda', canvas: 'repChartEbitda', title: 'EBITDA', color: 'rgba(250,204,21,0.85)', dayColor: '#a16207' },
-    { key: 'fcf', canvas: 'repChartFcf', title: 'תזרים חופשי (FCF)', color: 'rgba(168,85,247,0.85)', dayColor: '#7e22ce' },
+    { key: 'revenue', canvas: 'repChartRev', title: 'הכנסות', color: 'rgba(56,189,248,0.85)', dayColor: '#0284c7', yaColor: '#64748b', yaDayColor: '#8c8576' },
+    { key: 'netIncome', canvas: 'repChartNi', title: 'רווח נקי', color: 'rgba(132,204,22,0.85)', dayColor: '#4d7c0f', yaColor: '#64748b', yaDayColor: '#8c8576' },
+    { key: 'ebitda', canvas: 'repChartEbitda', title: 'EBITDA', color: 'rgba(250,204,21,0.85)', dayColor: '#a16207', yaColor: '#64748b', yaDayColor: '#7d8796' },
+    { key: 'fcf', canvas: 'repChartFcf', title: 'תזרים חופשי (FCF)', color: 'rgba(168,85,247,0.85)', dayColor: '#7e22ce', yaColor: '#64748b', yaDayColor: '#8c8576' },
 ];
 // Chart chrome must follow the theme — light ticks are invisible on the day cream.
 function _repChartTheme() {
     const day = typeof document !== 'undefined' && document.documentElement.classList.contains('day-mode');
     return day
-        ? { tick: '#443e33', grid: 'rgba(58,50,36,0.12)' }
-        : { tick: '#e8edf5', grid: 'rgba(255,255,255,0.05)' };
+        ? { tick: '#443e33', grid: 'rgba(58,50,36,0.12)', zero: 'rgba(58,50,36,0.55)' }
+        : { tick: '#e8edf5', grid: 'rgba(255,255,255,0.05)', zero: 'rgba(232,237,245,0.45)' };
 }
 function _repChartColor(def) {
     const day = typeof document !== 'undefined' && document.documentElement.classList.contains('day-mode');
@@ -1205,7 +1207,7 @@ async function _repPrefetchScores() {
             if (myToken !== _repPrefetchToken || _repView !== 'list' || _repMarket !== market) return;
             const t = todo[idx++];
             try {
-                const r = await fetch(`/api/technicals?mode=report&symbol=${encodeURIComponent(t)}&market=${market}&fast=1&rv=4`, { headers: { Accept: 'application/json' } });
+                const r = await fetch(`/api/technicals?mode=report&symbol=${encodeURIComponent(t)}&market=${market}&fast=1&rv=5`, { headers: { Accept: 'application/json' } });
                 const stillCurrent = () => myToken === _repPrefetchToken && _repView === 'list' && _repMarket === market;
                 if (r.ok) {
                     const rep = await r.json();
@@ -1360,6 +1362,7 @@ function _repRenderReport(symbol, report, ctx) {
 // ── Detail: fetch report on demand → engine → render ──
 async function openReportDetail(symbol) {
     _repView = 'detail';
+    _repCmpIdx = 0;          // a new company opens on its latest quarter
     _repDestroyCharts();
     if (typeof updateURLState === 'function') updateURLState({ view: 'reports', mkt: _repMarket, sym: symbol });
     const body = document.getElementById('repBody');
@@ -1368,8 +1371,9 @@ async function openReportDetail(symbol) {
     try {
         // rv bumped when the report shape changes — also busts the 6h CDN cache of stale responses.
         // rv=7: SEC quarters, cash + marketable securities, financial debt vs leases, RPO scope.
+        // rv=8: 12 quarters (SEC history), date-matched merge, per-field sources, derived Q4.
         const [liveRes, stored, reportedDate, quote] = await Promise.all([
-            fetch(`/api/technicals?mode=report&symbol=${encodeURIComponent(symbol)}&market=${_repMarket}&rv=7`, { headers: { Accept: 'application/json' } }).catch(() => null),
+            fetch(`/api/technicals?mode=report&symbol=${encodeURIComponent(symbol)}&market=${_repMarket}&rv=8`, { headers: { Accept: 'application/json' } }).catch(() => null),
             _repFetchStoredReport(symbol),
             _repFetchReportedDate(symbol),
             _repFetchLiveQuote(symbol),
@@ -1393,6 +1397,13 @@ async function openReportDetail(symbol) {
         const _ym = d => String(d || '').slice(0, 7);
         let report = liveOk ? liveReport : null;
         if (stored && stored.asOf && (!report || !report.asOf || _ym(stored.asOf) > _ym(report.asOf))) report = stored;
+        // The other copy may hold quarters the chosen one lacks (an older stored blob has 5–8, the live
+        // fetch up to 12) — ADD those (matched by period end ±20 days), never change the chosen one's
+        // own figures, so every shown quarter can find its year-ago quarter.
+        const other = report === stored ? (liveOk ? liveReport : null) : stored;
+        if (other && Array.isArray(other.quarters) && window.ReportSanity && typeof window.ReportSanity.mergeQuarters === 'function') {
+            report = { ...report, quarters: window.ReportSanity.mergeQuarters(report.quarters, other.quarters, { fields: [], addOnly: true, max: 12 }) };
+        }
         const ctx = { quote, feedDate: reportedDate };
         const first = _repRenderReport(symbol, report, ctx);
         // A newer report than the quarter on screen was already published → pull a fresh copy past the
@@ -1709,6 +1720,208 @@ function _repFmtRatio(v, d) {
     return v.toFixed(d == null ? 2 : d);
 }
 function _repDeltaClass(v) { return v == null || isNaN(v) ? '' : (v > 0 ? 'rep-up' : (v < 0 ? 'rep-down' : '')); }
+function _repCurSym(m) { return m.currency === 'USD' ? '$' : (m.currency === 'ILS' ? '₪' : (m.currency ? m.currency + ' ' : '$')); }
+
+// ── Key-parameters table: three views ──
+//   'yoy'  — one quarter against the SAME quarter a year earlier (default): Q3 2026 | Q3 2025 | שינוי
+//   'qoq'  — one quarter against the quarter before it
+//   'grid' — the latest 4 quarters side by side, every cell with its own year-over-year chip
+// The comparison logic lives in the engine (ReportsEngine.compareQuarter / changeBetween); this
+// only renders it. Toggling re-renders just the table block, never the charts or the AI sections.
+let _repTableMode = 'yoy';
+let _repCmpIdx = 0;          // which of the latest 4 quarters the comparison views show (0 = newest)
+const _REP_TABLE_MODES = [
+    { id: 'yoy', label: 'מול אשתקד' },
+    { id: 'qoq', label: 'מול רבעון קודם' },
+    { id: 'grid', label: '4 רבעונים' },
+];
+// One row per line item: label, row key, formatter, optional ⓘ hint.
+function _repTableDefs(cur) {
+    const fmM = (v) => _repFmtMoney(v, cur);
+    const fmP = (v) => _repFmtPct(v);
+    const fmR = (v) => _repFmtRatio(v);
+    const fmE = (v) => v == null || isNaN(v) ? '—' : `${cur}${v.toFixed(2)}`;
+    // Leverage cells: a company with zero bank/bond debt shows the fact, not "0.00".
+    const NO_DEBT = '<span class="rep-nodebt">אין חוב פיננסי</span>';
+    const fmDebt = (v) => v === 0 ? NO_DEBT : fmM(v);
+    const fmDE = (v, q) => (q && q.noFinancialDebt) ? NO_DEBT : fmR(v);
+    // RPO cell: flag a value the outlier check marked as suspect.
+    const fmRpo = (v, q) => v == null ? '—' : `${fmM(v)}${q && q.rpoSuspect ? ' <span class="rep-hint" title="ערך חריג בדיווח, ייתכן שינוי הגדרה">ⓘ</span>' : ''}`;
+    return [
+        { label: 'הכנסות', key: 'revenue', fmt: fmM },
+        { label: 'רווח גולמי', key: 'grossProfit', fmt: fmM },
+        { label: 'שולי רווח גולמי', key: 'grossMargin', fmt: fmP, hint: 'רווח גולמי כאחוז מההכנסות' },
+        { label: 'רווח תפעולי', key: 'operatingIncome', fmt: fmM },
+        { label: 'שולי רווח תפעולי', key: 'operatingMargin', fmt: fmP, hint: 'רווח תפעולי כאחוז מההכנסות' },
+        { label: 'EBITDA', key: 'ebitda', fmt: fmM, hint: 'רווח לפני ריבית, מס, פחת והפחתות — רווחיות תפעולית-תזרימית' },
+        { label: 'שולי EBITDA', key: 'ebitdaMargin', fmt: fmP, hint: 'EBITDA כאחוז מההכנסות' },
+        { label: 'רווח נקי', key: 'netIncome', fmt: fmM },
+        { label: 'שולי רווח נקי', key: 'netMargin', fmt: fmP, hint: 'רווח נקי כאחוז מההכנסות' },
+        { label: 'רווח למניה (EPS)', key: 'eps', fmt: fmE },
+        { label: 'הון עצמי', key: 'totalEquity', fmt: fmM },
+        { label: 'סך התחייבויות', key: 'totalLiabilities', fmt: fmM },
+        { label: 'מזומן ושווי מזומן', key: 'cash', fmt: fmM },
+        { label: 'מזומן + ני"ע סחירים', key: 'cashAndShortTermInvestments', fmt: fmM, hint: 'מזומן, שווי מזומן והשקעות לזמן קצר (ניירות ערך סחירים)' },
+        { label: 'השקעות לזמן ארוך', key: 'longTermInvestments', fmt: fmM, hint: 'ניירות ערך והשקעות שמועד מימושם מעל שנה — אינם נכללים בחוב נטו' },
+        { label: 'חוב פיננסי', key: 'financialDebt', fmt: fmDebt, hint: 'הלוואות, אגרות חוב ונייר ערך מסחרי — ללא התחייבויות חכירה' },
+        { label: 'התחייבויות חכירה', key: 'leaseLiabilities', fmt: fmM, hint: 'התחייבויות בגין חכירות (משרדים, מתקנים) — מוצגות בנפרד מהחוב הפיננסי' },
+        { label: 'חוב נטו', key: 'netDebt', fmt: fmM, hint: 'חוב פיננסי פחות מזומן, שווי מזומן והשקעות לזמן קצר (ערך שלילי = עודף מזומן)' },
+        { label: 'הון חוזר', key: 'workingCapital', fmt: fmM, hint: 'נכסים שוטפים פחות התחייבויות שוטפות' },
+        { label: 'יחס שוטף', key: 'currentRatio', fmt: fmR, hint: 'נכסים שוטפים / התחייבויות שוטפות' },
+        { label: 'תשואה על ההון (ROE)', key: 'roe', fmt: fmP, hint: 'רווח נקי רבעוני חלקי ההון העצמי' },
+        { label: 'מינוף (חוב/הון)', key: 'debtToEquity', fmt: fmDE, hint: 'חוב פיננסי חלקי הון עצמי (ללא התחייבויות חכירה)' },
+        { label: 'תזרים תפעולי', key: 'operatingCashFlow', fmt: fmM },
+        { label: 'תזרים חופשי (FCF)', key: 'fcf', fmt: fmM, hint: 'תזרים תפעולי פחות השקעות הוניות' },
+        { label: 'שולי FCF', key: 'fcfMargin', fmt: fmP, hint: 'תזרים חופשי חלקי הכנסות' },
+        { label: 'RPO', key: 'rpo', fmt: fmRpo, hint: 'צבר הזמנות חוזי — ערך העסקאות שנחתמו וטרם הוכרו כהכנסה (דיווח SEC)' },
+    ];
+}
+const _repHas = (v) => v != null && !(typeof v === 'number' && isNaN(v));
+// "*" on a Q4 figure derived from the annual report (FY − Q1..Q3) — lib/reports-data.js marks it
+// in the quarter's `_src` ('sec:fy-q123' / 'sec:fy-ytd').
+function _repDerivedMark(q, key) {
+    const s = q && q._src && q._src[key];
+    return (s && /:fy-/.test(s)) ? '<sup class="rep-derived" title="רבעון רביעי מחושב: הנתון השנתי (10-K) פחות שלושת הרבעונים הראשונים">*</sup>' : '';
+}
+// Tooltip for a quarter column header: fiscal label + period end.
+function _repQuarterTitle(q) {
+    const L = window.ReportSanity ? window.ReportSanity.quarterLabels(q) : null;
+    if (!L) return '';
+    return `${L.cal}${L.fiscal ? ` · רבעון פיסקלי ${L.fiscal}` : ''} · הסתיים ${L.end}`;
+}
+// A change from the engine → its cell. pct/pp are green/red; balance-sheet lines are neutral.
+function _repChangeHtml(ch, cur) {
+    const San = window.ReportSanity;
+    if (!ch || ch.reason === 'missing' || ch.reason === 'no_base') return '<span class="rep-chg rep-chg-none">—</span>';
+    if (ch.value == null) {
+        return `<span class="rep-chg rep-nc" title="${_repEsc(San ? San.ncTooltip(ch.reason, ch.raw) : '')}">${San ? San.NC_LABEL : 'לא בר השוואה'}</span>`;
+    }
+    // A change below display precision is zero — never "-0.00" / "+0.0 נק׳".
+    const prec = { pp: 0.0005, abs: 0.005, diff: 0.5, pctN: 0.0005, pct: 0.0005 }[ch.type] || 0.0005;
+    const v = Math.abs(ch.value) < prec ? 0 : ch.value;
+    const sign = v > 0 ? '+' : '';
+    // Numbers sit in an LTR isolate: in Hebrew (RTL) text a bare "+58.5%" renders as "58.5%+".
+    const n = (t) => `<span dir="ltr">${t}</span>`;
+    switch (ch.type) {
+        case 'pp': return `<span class="rep-chg ${_repDeltaClass(Math.abs(v) < 0.0005 ? 0 : v)}">${n(sign + (v * 100).toFixed(1))} נק׳</span>`;
+        case 'pctN': return `<span class="rep-chg rep-chg-neutral">${n(_repFmtPct(v, true))}</span>`;
+        case 'diff': return `<span class="rep-chg rep-chg-neutral">${n(sign + _repFmtMoney(v, cur))}</span>`;
+        case 'abs': return `<span class="rep-chg rep-chg-neutral">${n(sign + v.toFixed(2))}</span>`;
+        default: return `<span class="rep-chg ${_repDeltaClass(v)}">${n(_repFmtPct(v, true))}</span>`;
+    }
+}
+
+function _repTableBlockHtml(m) {
+    const rows = (m.rows || []).slice(0, 4);
+    if (_repCmpIdx >= rows.length) _repCmpIdx = 0;
+    const mode = _repTableMode;
+    const seg = _REP_TABLE_MODES.map(t => `<button type="button" id="repTblMode-${t.id}" class="rep-cmpmode-btn${t.id === mode ? ' on' : ''}" aria-pressed="${t.id === mode}" onclick="_repSetTableMode('${t.id}')">${t.label}</button>`).join('');
+    let title, picker = '', body, legend, visible = rows;
+    if (mode === 'grid') {
+        title = 'פרמטרים מרכזיים — 4 רבעונים אחרונים';
+        body = _repGridTableHtml(m, rows);
+        legend = 'כל תא מציג את ערך הרבעון, ומתחתיו את השינוי לעומת אותו רבעון שנה קודם (YoY) — באחוזים בהכנסות, ברווחים, ב-EPS ובתזרים (ירוק = עלייה, אדום = ירידה), ובנקודות אחוז (נק׳) בשיעורי הרווח. סעיפי המאזן והיחסים מוצגים כערך הרבעון בלבד. «לא בר השוואה» = בסיס שלילי, שינוי מעל 300%, מעבר בין רווח להפסד, או מקורות נתונים שמגדירים את הסעיף אחרת.';
+    } else {
+        const c = ReportsEngine.compareQuarter(m, _repCmpIdx, mode);
+        visible = [c.cur, c.base].filter(Boolean);
+        title = `פרמטרים מרכזיים — ${c.curLabel} מול ${c.baseLabel}`;
+        picker = `<div class="rep-qpick" role="group" aria-label="בחירת הרבעון להשוואה"><span class="rep-qpick-label">רבעון:</span>${rows.map((q, i) => {
+            const L = window.ReportSanity ? window.ReportSanity.quarterLabels(q) : { calShort: q.date };
+            return `<button type="button" id="repTblQ-${i}" class="rep-qpick-btn${i === _repCmpIdx ? ' on' : ''}" aria-pressed="${i === _repCmpIdx}" title="${_repEsc(_repQuarterTitle(q))}" onclick="_repSetCmpIdx(${i})">${L.calShort}</button>`;
+        }).join('')}</div>`;
+        body = _repCompareTableHtml(m, c);
+        const vs = mode === 'qoq' ? 'הרבעון שקדם לו' : 'אותו רבעון שנה קודם';
+        legend = `כל פרמטר ב-${c.curLabel} מול ${vs} (${c.baseLabel}). בהכנסות, ברווחים, ב-EPS ובתזרים — שינוי באחוזים (ירוק = עלייה, אדום = ירידה); בשיעורי הרווח וב-ROE — הפרש בנקודות אחוז (נק׳); בסעיפי המאזן — שינוי בצבע ניטרלי, כי עלייה בחוב או במזומן אינה טובה או רעה כשלעצמה. «לא בר השוואה» = בסיס שלילי, שינוי מעל 300%, מעבר בין רווח להפסד, או מקורות נתונים שמגדירים את הסעיף אחרת.`;
+    }
+    const derivedNote = visible.some(q => q && q._src && Object.values(q._src).some(s => /:fy-/.test(s)))
+        ? ' <span class="rep-derived-note">* רבעון רביעי שמחושב מהדוח השנתי (10-K) פחות שלושת הרבעונים הראשונים.</span>' : '';
+    return `<div class="rep-tbl-block" id="repTableBlock">
+        <div class="rep-tbl-bar">
+            <div class="rep-cmpmode" role="group" aria-label="אופן ההשוואה בטבלה">${seg}</div>
+        </div>
+        <div class="rep-tbl-head">
+            <div class="rep-section-title rep-tbl-title">${title}</div>
+            ${picker}
+        </div>
+        <div class="risk-table-scroll">${body}</div>
+        <div class="rep-table-legend">${legend}${derivedNote}</div>
+    </div>`;
+}
+
+// 'yoy' / 'qoq': parameter | this quarter | comparison quarter | change.
+function _repCompareTableHtml(m, c) {
+    const cur = _repCurSym(m);
+    const defs = _repTableDefs(cur);
+    const head = (q, label, fiscal, missingText) => {
+        if (!q) return `<th>${label}<span class="rep-th-sub rep-th-missing">${missingText}</span></th>`;
+        const L = window.ReportSanity ? window.ReportSanity.quarterLabels(q) : { end: q.date };
+        return `<th title="${_repEsc(_repQuarterTitle(q))}">${label}<span class="rep-th-sub">${fiscal ? `פיסקלי ${fiscal} · ` : ''}${L.end}</span></th>`;
+    };
+    const missing = c.mode === 'qoq' ? 'אין נתון לרבעון הקודם' : (window.ReportSanity ? window.ReportSanity.NO_BASE_LABEL : 'אין נתון לרבעון המקביל');
+    const rowsHtml = defs.map(d => {
+        const a = c.cur[d.key], b = c.base ? c.base[d.key] : null;
+        if (!_repHas(a) && !_repHas(b)) return '';
+        return `<tr><td class="rep-metric-name">${d.label}${d.hint ? `<span class="rep-hint" title="${d.hint}">ⓘ</span>` : ''}</td>` +
+            `<td><span dir="ltr">${d.fmt(a, c.cur)}</span>${_repDerivedMark(c.cur, d.key)}</td>` +
+            `<td class="rep-cmp-base">${c.base ? `<span dir="ltr">${d.fmt(b, c.base)}</span>` + _repDerivedMark(c.base, d.key) : '—'}</td>` +
+            `<td class="rep-cmp-chg">${_repChangeHtml(c.changes[d.key], cur)}</td></tr>`;
+    }).join('');
+    return `<table class="risk-table rep-table rep-cmp-table">
+        <thead><tr><th class="rep-metric-name">פרמטר</th>${head(c.cur, c.curLabel, c.curFiscal)}${head(c.base, c.baseLabel, c.baseFiscal, missing)}<th>שינוי</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+    </table>`;
+}
+
+// 'grid': the latest 4 quarters; every cell of a growth / margin line carries ITS OWN year-ago chip.
+function _repGridTableHtml(m, rows) {
+    const cur = _repCurSym(m);
+    const defs = _repTableDefs(cur);
+    const growth = new Set([...(ReportsEngine.PCT_METRICS || []), ...(ReportsEngine.PP_METRICS || [])]);
+    const cap = (k) => k.charAt(0).toUpperCase() + k.slice(1);
+    const qHead = rows.map(q => {
+        const short = window.ReportSanity ? window.ReportSanity.quarterLabels(q).calShort : _repQuarterLabel(q);
+        const noBase = !(q._yoyIdx >= 0);
+        return `<th title="${_repEsc(_repQuarterTitle(q))}">${short}${noBase ? `<span class="rep-th-sub rep-th-missing">${window.ReportSanity ? window.ReportSanity.NO_BASE_LABEL : 'אין נתון לרבעון המקביל'}</span>` : ''}</th>`;
+    }).join('');
+    const rowsHtml = defs.map(d => {
+        // Skip a line that is empty across ALL shown quarters (banks have no gross profit / EBITDA).
+        if (!rows.some(q => _repHas(q[d.key]))) return '';
+        const cells = rows.map(q => {
+            let chip = '';
+            if (growth.has(d.key) && q._yoyIdx >= 0 && _repHas(q[d.key])) {
+                const yk = 'yoy' + cap(d.key);
+                const ch = { type: (ReportsEngine.CHANGE_TYPE || {})[d.key] || 'pct', value: q[yk], reason: q[yk + 'NC'] || (q[yk] == null ? 'missing' : null), raw: q[yk + 'NCRaw'] };
+                if (ch.reason !== 'missing') {
+                    const yaShort = window.ReportSanity ? window.ReportSanity.quarterLabels({ date: q._yoyDate }).calShort : '';
+                    chip = `<span class="rep-delta rep-delta-wrap" title="לעומת ${_repEsc(q.yoyLabel || '')} (הרבעון המקביל אשתקד)">${_repChangeHtml(ch, cur)} <span class="rep-delta-ref">מול ${yaShort}</span></span>`;
+                }
+            }
+            return `<td><span dir="ltr">${d.fmt(q[d.key], q)}</span>${_repDerivedMark(q, d.key)}${chip}</td>`;
+        }).join('');
+        return `<tr><td class="rep-metric-name">${d.label}${d.hint ? `<span class="rep-hint" title="${d.hint}">ⓘ</span>` : ''}</td>${cells}</tr>`;
+    }).join('');
+    return `<table class="risk-table rep-table">
+        <thead><tr><th class="rep-metric-name">פרמטר</th>${qHead}</tr></thead>
+        <tbody>${rowsHtml}</tbody>
+    </table>`;
+}
+
+function _repRefreshTable(focusId) {
+    const el = document.getElementById('repTableBlock');
+    if (!el || !_repCurrent) return;
+    el.outerHTML = _repTableBlockHtml(_repCurrent);
+    if (focusId) { const f = document.getElementById(focusId); if (f) f.focus({ preventScroll: true }); }
+}
+function _repSetTableMode(mode) {
+    if (!_REP_TABLE_MODES.some(t => t.id === mode)) return;
+    _repTableMode = mode;
+    _repRefreshTable('repTblMode-' + mode);
+}
+function _repSetCmpIdx(i) {
+    _repCmpIdx = Math.max(0, Math.min(3, i | 0));
+    _repRefreshTable('repTblQ-' + _repCmpIdx);
+}
+if (typeof window !== 'undefined') { window._repSetTableMode = _repSetTableMode; window._repSetCmpIdx = _repSetCmpIdx; }
 
 // ── Detail render ──
 function _repRenderDetail(m) {
@@ -1730,43 +1943,9 @@ function _repRenderDetail(m) {
         return;
     }
     _repPeersLoaded = false; // fresh peer-comparison per company
-    const cur = m.currency === 'USD' ? '$' : (m.currency === 'ILS' ? '₪' : (m.currency ? m.currency + ' ' : '$'));
-    const rows = m.rows.slice(0, 4); // up to 4 latest quarters in the table
+    const cur = _repCurSym(m);
     const score = m.score || {};
     const scoreCls = _repScoreClass(score.value);
-
-    const qHead = rows.map(q => `<th>${_repQuarterLabel(q)}</th>`).join('');
-
-    const metricRow = (label, fmt, key, deltaKey, hint) => {
-        // Skip a row entirely when the metric is empty across ALL shown quarters
-        // (e.g. banks have no gross profit / EBITDA / current ratio) — so every
-        // visible table is full rather than peppered with "—".
-        const hasAny = rows.some(q => q[key] != null && !(typeof q[key] === 'number' && isNaN(q[key])));
-        if (!hasAny) return '';
-        const San = window.ReportSanity;
-        const cells = rows.map(q => {
-            const val = fmt(q[key], q);
-            const d = deltaKey ? q[deltaKey] : null;
-            const nc = deltaKey ? q[deltaKey + 'NC'] : null;
-            // A change the sanity guard rejected (> 300% or a sign flip) → "לא בר השוואה" + why.
-            const dTxt = d != null
-                ? `<span class="rep-delta ${_repDeltaClass(d)}" title="שינוי לעומת הרבעון המקביל אשתקד (YoY)">${_repFmtPct(d, true)} <span class="rep-delta-ref">אשתקד</span></span>`
-                : (nc ? `<span class="rep-delta rep-nc" title="${_repEsc(San ? San.ncTooltip(nc, q[deltaKey + 'NCRaw']) : '')}">${San ? San.NC_LABEL : 'לא בר השוואה'}</span>` : '');
-            return `<td>${val}${dTxt}</td>`;
-        }).join('');
-        return `<tr><td class="rep-metric-name">${label}${hint ? `<span class="rep-hint" title="${hint}">ⓘ</span>` : ''}</td>${cells}</tr>`;
-    };
-
-    const fmM = (v) => _repFmtMoney(v, cur);
-    const fmP = (v) => _repFmtPct(v);
-    const fmR = (v) => _repFmtRatio(v);
-    const fmE = (v) => v == null || isNaN(v) ? '—' : `${cur}${v.toFixed(2)}`;
-    // Leverage cells: a company with zero bank/bond debt shows the fact, not "0.00".
-    const NO_DEBT = '<span class="rep-nodebt">אין חוב פיננסי</span>';
-    const fmDebt = (v) => v === 0 ? NO_DEBT : fmM(v);
-    const fmDE = (v, q) => (q && q.noFinancialDebt) ? NO_DEBT : fmR(v);
-    // RPO cell: flag a value the outlier check marked as suspect.
-    const fmRpo = (v, q) => v == null ? '—' : `${fmM(v)}${q && q.rpoSuspect ? ' <span class="rep-hint" title="ערך חריג בדיווח, ייתכן שינוי הגדרה">ⓘ</span>' : ''}`;
 
     // Report-date facts (lib/report-sanity.js headerFacts, resolved in _repRenderReport).
     const dates = m.dates || null;
@@ -1883,50 +2062,9 @@ function _repRenderDetail(m) {
             ${m.accountingNotes.map(n => `<div class="rep-note rep-note-${n.tone}"><span class="rep-note-dot"></span><span>${n.he}</span></div>`).join('')}
         </div>` : ''}
 
-        <div class="rep-section-title">פרמטרים מרכזיים — עד 4 רבעונים</div>
-        <div class="risk-table-scroll">
-        <table class="risk-table rep-table">
-            <thead><tr><th class="rep-metric-name">פרמטר</th>${qHead}</tr></thead>
-            <tbody>
-                ${metricRow('הכנסות', fmM, 'revenue', 'yoyRevenue')}
-                ${metricRow('רווח גולמי', fmM, 'grossProfit')}
-                ${metricRow('שולי רווח גולמי', fmP, 'grossMargin', null, 'רווח גולמי כאחוז מההכנסות')}
-                ${metricRow('רווח תפעולי', fmM, 'operatingIncome')}
-                ${metricRow('שולי רווח תפעולי', fmP, 'operatingMargin', null, 'רווח תפעולי כאחוז מההכנסות')}
-                ${metricRow('EBITDA', fmM, 'ebitda', null, 'רווח לפני ריבית, מס, פחת והפחתות — רווחיות תפעולית-תזרימית')}
-                ${metricRow('שולי EBITDA', fmP, 'ebitdaMargin', null, 'EBITDA כאחוז מההכנסות')}
-                ${metricRow('רווח נקי', fmM, 'netIncome', 'yoyNetIncome')}
-                ${metricRow('שולי רווח נקי', fmP, 'netMargin', null, 'רווח נקי כאחוז מההכנסות')}
-                ${metricRow('רווח למניה (EPS)', fmE, 'eps', 'yoyEps')}
-                ${metricRow('הון עצמי', fmM, 'totalEquity')}
-                ${metricRow('סך התחייבויות', fmM, 'totalLiabilities')}
-                ${metricRow('מזומן ושווי מזומן', fmM, 'cash')}
-                ${metricRow('מזומן + ני"ע סחירים', fmM, 'cashAndShortTermInvestments', null, 'מזומן, שווי מזומן והשקעות לזמן קצר (ניירות ערך סחירים)')}
-                ${metricRow('השקעות לזמן ארוך', fmM, 'longTermInvestments', null, 'ניירות ערך והשקעות שמועד מימושם מעל שנה — אינם נכללים בחוב נטו')}
-                ${metricRow('חוב פיננסי', fmDebt, 'financialDebt', null, 'הלוואות, אגרות חוב ונייר ערך מסחרי — ללא התחייבויות חכירה')}
-                ${metricRow('התחייבויות חכירה', fmM, 'leaseLiabilities', null, 'התחייבויות בגין חכירות (משרדים, מתקנים) — מוצגות בנפרד מהחוב הפיננסי')}
-                ${metricRow('חוב נטו', fmM, 'netDebt', null, 'חוב פיננסי פחות מזומן, שווי מזומן והשקעות לזמן קצר (ערך שלילי = עודף מזומן)')}
-                ${metricRow('הון חוזר', fmM, 'workingCapital', null, 'נכסים שוטפים פחות התחייבויות שוטפות')}
-                ${metricRow('יחס שוטף', fmR, 'currentRatio', null, 'נכסים שוטפים / התחייבויות שוטפות')}
-                ${metricRow('תשואה על ההון (ROE)', fmP, 'roe', null, 'רווח נקי רבעוני חלקי ההון העצמי')}
-                ${metricRow('מינוף (חוב/הון)', fmDE, 'debtToEquity', null, 'חוב פיננסי חלקי הון עצמי (ללא התחייבויות חכירה)')}
-                ${metricRow('תזרים תפעולי', fmM, 'operatingCashFlow')}
-                ${metricRow('תזרים חופשי (FCF)', fmM, 'fcf', null, 'תזרים תפעולי פחות השקעות הוניות')}
-                ${metricRow('שולי FCF', fmP, 'fcfMargin', null, 'תזרים חופשי חלקי הכנסות')}
-                ${metricRow('RPO', fmRpo, 'rpo', null, 'צבר הזמנות חוזי — ערך העסקאות שנחתמו וטרם הוכרו כהכנסה (דיווח SEC)')}
-            </tbody>
-        </table>
-        </div>
-        <div class="rep-table-legend">▲▼ האחוז הירוק/אדום (ליד הכנסות, רווח נקי ו-EPS) = שינוי לעומת הרבעון המקביל אשתקד (YoY) · שולי הרווח (גולמי, תפעולי, EBITDA, נקי, FCF) ו-ROE הם ערך הרבעון עצמו — לא שינוי.</div>
+        ${_repTableBlockHtml(m)}
 
-        <div class="rep-section-title">מגמות (8 רבעונים)</div>
-        <div class="rep-charts">
-            ${_REP_CHARTS.filter(c => m.rows.some(q => q[c.key] != null && !isNaN(q[c.key]))).map(c => `
-            <div class="rep-chart-card rep-chart-clickable" onclick="_repEnlargeChart('${c.key}')" title="לחץ להגדלה">
-                <div class="rep-chart-h">${c.title}<span class="rep-chart-zoom" aria-hidden="true">⤢</span></div>
-                <canvas id="${c.canvas}"></canvas>
-            </div>`).join('')}
-        </div>
+        ${_repChartsSectionHtml(m)}
 
         <div class="rep-ai-sec" id="repSecSwot">
             <div class="rep-section-title">ניתוח SWOT</div>
@@ -2070,73 +2208,228 @@ function _repQuarterLabel(q) {
         // Same rule as the header's "רבעון אחרון" (lib/report-sanity.js calendarQuarter): the calendar
         // quarter holding most of the period, so NVDA's Aug–Oct quarter (ends Oct-25) is Q3, not Q4.
         const cqObj = window.ReportSanity ? window.ReportSanity.calendarQuarter(q.date) : null;
-        if (cqObj) return `Q${cqObj.q} ${String(cqObj.year).slice(2)}'`;
+        if (cqObj) return `Q${cqObj.q} '${String(cqObj.year).slice(2)}`;
         const yy = q.date.slice(2, 4);
         const cq = Math.ceil(parseInt(q.date.slice(5, 7), 10) / 3);
-        return `Q${cq} ${yy}'`;
+        return `Q${cq} '${yy}`;
     }
-    if (q.period && q.fiscalYear && q.period !== 'FY') return `${q.period} ${String(q.fiscalYear).slice(-2)}'`;
+    if (q.period && q.fiscalYear && q.period !== 'FY') return `${q.period} '${String(q.fiscalYear).slice(-2)}`;
     return q.fiscalYear || '';
 }
 
-// ── Charts: bars over up to 8 quarters (chronological) ──
+// ── Year-over-year charts ──
+// Revenue, net income, EBITDA and FCF: grouped bars per quarter (up to 8), each quarter beside the
+// SAME quarter one year earlier, with the YoY change printed above the pair. Plus one line chart of
+// revenue growth YoY. Data: ReportsEngine.yoySeries (date-matched year-ago values). "השנה" keeps
+// the metric's theme colour; "אשתקד" is a neutral grey picked per chart so the pair stays apart for
+// colour-blind readers in both themes (checked with the dataviz palette validator).
 function _repDestroyCharts() {
     _repCharts.forEach(c => { try { c.destroy(); } catch (e) { } });
     _repCharts = [];
     if (typeof _repCloseChartModal === 'function') _repCloseChartModal();
 }
-function _repBarChart(canvasId, series, color, cur) {
-    const el = document.getElementById(canvasId);
-    if (!el || typeof Chart === 'undefined') return;
-    if (typeof _destroyChartOnCanvas === 'function') _destroyChartOnCanvas(el);
-    const ch = new Chart(el, {
+function _repCssVar(name, fallback) {
+    try { const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); return v || fallback; } catch (e) { return fallback; }
+}
+function _repIsDay() { return typeof document !== 'undefined' && document.documentElement.classList.contains('day-mode'); }
+function _repYaColor(def) { return _repIsDay() ? (def.yaDayColor || '#8c8576') : (def.yaColor || '#64748b'); }
+// How many quarter pairs fit: 8 on desktop, 6 on a phone (pair labels stay legible).
+function _repPairCount() { return (typeof window !== 'undefined' && window.innerWidth < 520) ? 6 : 8; }
+// Text for a YoY change above a pair / in a tooltip.
+// Left-to-right mark: keeps a leading sign / currency on the left of a number drawn on an RTL canvas.
+const _REP_LRM = '\u200E';
+// Axis ticks: the shortest exact form ("$120B", "$2.5B", "-$300M") — grid steps are round numbers.
+function _repFmtAxisMoney(v, cur) {
+    if (v == null || isNaN(v)) return '';
+    const s = cur || '$', abs = Math.abs(v), sign = v < 0 ? '-' : '';
+    const t = (n) => String(+n.toFixed(2));
+    if (abs >= 1e9) return `${sign}${s}${t(abs / 1e9)}B`;
+    if (abs >= 1e6) return `${sign}${s}${t(abs / 1e6)}M`;
+    if (abs >= 1e3) return `${sign}${s}${t(abs / 1e3)}K`;
+    return `${sign}${s}${t(abs)}`;
+}
+function _repChangeText(ch) {
+    if (!ch) return '';
+    if (ch.value != null) return _repFmtPct(ch.value, true);
+    if (ch.reason === 'no_base' || ch.reason === 'missing') return '';
+    return window.ReportSanity ? window.ReportSanity.NC_LABEL : 'לא בר השוואה';
+}
+// Draws each pair's YoY % above the taller of its two bars (green up / red down, the table's colours).
+const _repYoyLabelPlugin = {
+    id: 'repYoy',
+    afterDatasetsDraw(chart, args, opts) {
+        if (!opts || !Array.isArray(opts.series)) return;
+        const ya = chart.getDatasetMeta(0), cur = chart.getDatasetMeta(1);
+        if (!cur || cur.hidden) return;
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.direction = 'ltr';                           // numbers only — keep the sign on the left
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.font = `700 ${opts.size || 10}px ${(typeof Chart !== 'undefined' && Chart.defaults.font.family) || 'sans-serif'}`;
+        opts.series.forEach((p, i) => {
+            const ch = p.change;
+            if (!ch || ch.value == null) return;          // no year-ago / not comparable → tooltip explains
+            const b1 = cur.data[i], b0 = (!ya.hidden && p.yaValue != null) ? ya.data[i] : null;
+            if (!b1) return;
+            const top = Math.min(b1.y, b1.base, b0 ? b0.y : Infinity, b0 ? b0.base : Infinity);
+            const x = b0 ? (b0.x + b1.x) / 2 : b1.x;
+            ctx.fillStyle = ch.value >= 0 ? opts.up : opts.down;
+            ctx.fillText(_repFmtPct(ch.value, true), x, top - 3);
+        });
+        ctx.restore();
+    },
+};
+// Zero line drawn stronger than the grid so negative quarters read as "below zero".
+function _repZeroGrid(th) {
+    return {
+        color: (c) => (c.tick && c.tick.value === 0) ? th.zero : th.grid,
+        lineWidth: (c) => (c.tick && c.tick.value === 0) ? 1.5 : 1,
+    };
+}
+function _repYoyBarConfig(def, series, cur, big) {
+    const th = _repChartTheme();
+    const fs = big ? 13 : 9;
+    const up = _repCssVar('--accent-green', '#22c55e'), down = _repCssVar('--accent-red', '#ef4444');
+    return {
         type: 'bar',
         data: {
-            labels: series.map(s => s.label),
-            datasets: [{ data: series.map(s => s.value), backgroundColor: color, borderRadius: 3, maxBarThickness: 26 }],
+            labels: series.map(p => big ? p.label : p.short),
+            datasets: [
+                { label: 'אשתקד', data: series.map(p => p.yaValue), backgroundColor: _repYaColor(def), borderRadius: 4, categoryPercentage: 0.72, barPercentage: 0.88, maxBarThickness: big ? 40 : 18 },
+                { label: 'השנה', data: series.map(p => p.value), backgroundColor: _repChartColor(def), borderRadius: 4, categoryPercentage: 0.72, barPercentage: 0.88, maxBarThickness: big ? 40 : 18 },
+            ],
         },
         options: {
             responsive: true, maintainAspectRatio: false,
+            layout: { padding: { top: big ? 24 : 16 } },
+            interaction: { mode: 'index', intersect: false },
             plugins: {
-                legend: { display: false },
-                tooltip: { callbacks: { label: (c) => _repFmtMoney(c.parsed.y, cur) } },
+                legend: { display: true, position: 'top', align: 'end', rtl: true, labels: { color: th.tick, boxWidth: big ? 12 : 9, boxHeight: big ? 12 : 9, font: { size: big ? 13 : 10 }, padding: big ? 14 : 8 } },
+                tooltip: {
+                    rtl: true, textDirection: 'rtl',
+                    callbacks: {
+                        title: (items) => { const p = series[items[0].dataIndex]; return `${p.label} מול ${p.yaLabel}`; },
+                        label: (c) => {
+                            const p = series[c.dataIndex];
+                            return c.datasetIndex === 1 ? `השנה · ${p.label}: ${_REP_LRM}${_repFmtMoney(p.value, cur)}`
+                                : `אשתקד · ${p.yaLabel}: ${p.yaValue == null ? 'אין נתון' : _REP_LRM + _repFmtMoney(p.yaValue, cur)}`;
+                        },
+                        footer: (items) => {
+                            const p = series[items[0].dataIndex], ch = p.change;
+                            const San = window.ReportSanity;
+                            let t = ch && ch.value != null ? `שינוי שנתי: ${_REP_LRM}${_repFmtPct(ch.value, true)}`
+                                : (ch && ch.reason === 'no_base' ? (San ? San.NO_BASE_LABEL : 'אין נתון לרבעון המקביל')
+                                    : (ch && ch.reason && ch.reason !== 'missing' && San ? `${San.NC_LABEL}: ${San.ncTooltip(ch.reason, ch.raw)}` : ''));
+                            if (p.fiscal) t += `${t ? ' · ' : ''}רבעון פיסקלי ${p.fiscal}`;
+                            return t;
+                        },
+                    },
+                },
+                repYoy: { series, up, down, size: big ? 13 : (_repPairCount() < 8 ? 8.5 : 9.5) },
             },
             scales: {
-                x: { ticks: { color: _repChartTheme().tick, font: { size: 9 } }, grid: { display: false } },
-                y: { ticks: { color: _repChartTheme().tick, font: { size: 9 }, callback: (val) => _repFmtMoney(val, cur) }, grid: { color: _repChartTheme().grid } },
+                x: { ticks: { color: th.tick, font: { size: fs } }, grid: { display: false } },
+                y: { beginAtZero: true, ticks: { color: th.tick, font: { size: fs }, callback: (v) => _REP_LRM + _repFmtAxisMoney(v, cur) }, grid: _repZeroGrid(th) },
             },
         },
-    });
-    _repCharts.push(ch);
+        plugins: [_repYoyLabelPlugin],
+    };
+}
+// Revenue growth YoY (%), one point per quarter that has a comparable year-ago quarter.
+function _repGrowthLineConfig(series, big) {
+    const th = _repChartTheme();
+    const fs = big ? 13 : 9;
+    const def = _REP_CHARTS[0];
+    const vals = series.map(p => (p.change && p.change.value != null) ? +(p.change.value * 100).toFixed(1) : null);
+    const finite = vals.filter(v => v != null);
+    return {
+        type: 'line',
+        data: {
+            labels: series.map(p => big ? p.label : p.short),
+            datasets: [{ data: vals, borderColor: _repChartColor(def), backgroundColor: _repChartColor(def), borderWidth: 2, pointRadius: big ? 5 : 4, pointHoverRadius: big ? 7 : 6, tension: 0.25, spanGaps: false, fill: false }],
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            layout: { padding: { top: 8 } },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    rtl: true, textDirection: 'rtl',
+                    callbacks: {
+                        title: (items) => { const p = series[items[0].dataIndex]; return `${p.label} מול ${p.yaLabel}`; },
+                        label: (c) => `צמיחת הכנסות: ${_REP_LRM}${c.parsed.y > 0 ? '+' : ''}${c.parsed.y.toFixed(1)}%`,
+                    },
+                },
+            },
+            scales: {
+                x: { ticks: { color: th.tick, font: { size: fs } }, grid: { display: false } },
+                y: {
+                    suggestedMin: Math.min(0, ...finite), suggestedMax: Math.max(0, ...finite),
+                    ticks: { color: th.tick, font: { size: fs }, callback: (v) => `${_REP_LRM}${v}%` }, grid: _repZeroGrid(th),
+                },
+            },
+        },
+    };
+}
+function _repGrowthSeries(m) {
+    return (typeof ReportsEngine.yoySeries === 'function') ? ReportsEngine.yoySeries(m, 'revenue', { max: _repPairCount(), min: 1 }).filter(p => p.yaValue != null) : [];
+}
+function _repChartsSectionHtml(m) {
+    const has = (key) => (m.rows || []).some(q => _repHas(q[key]));
+    const cards = _REP_CHARTS.filter(c => has(c.key)).map(c => `
+            <div class="rep-chart-card rep-chart-clickable" role="button" tabindex="0" onclick="_repEnlargeChart('${c.key}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();_repEnlargeChart('${c.key}')}" title="לחץ להגדלה">
+                <div class="rep-chart-h">${c.title}<span class="rep-chart-zoom" aria-hidden="true">⤢</span></div>
+                <div class="rep-chart-canvas"><canvas id="${c.canvas}" aria-label="${c.title}: כל רבעון מול אותו רבעון שנה קודם"></canvas></div>
+            </div>`).join('');
+    const growth = _repGrowthSeries(m).filter(p => p.change && p.change.value != null).length >= 2 ? `
+            <div class="rep-chart-card rep-chart-clickable rep-chart-growth" role="button" tabindex="0" onclick="_repEnlargeChart('growth')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();_repEnlargeChart('growth')}" title="לחץ להגדלה">
+                <div class="rep-chart-h">צמיחת הכנסות שנתית (YoY %)<span class="rep-chart-zoom" aria-hidden="true">⤢</span></div>
+                <div class="rep-chart-canvas"><canvas id="repChartGrowth" aria-label="צמיחת הכנסות: כל רבעון מול אותו רבעון שנה קודם, באחוזים"></canvas></div>
+            </div>` : '';
+    if (!cards && !growth) return '';
+    return `<div class="rep-section-title">השוואה לרבעון המקביל אשתקד</div>
+        <div class="rep-charts-sub">כל זוג עמודות: רבעון (השנה) מול אותו רבעון שנה קודם (אשתקד). האחוז מעל הזוג הוא השינוי השנתי; ערך שלילי יורד מתחת לקו האפס.</div>
+        <div class="rep-charts rep-charts-yoy">${cards}${growth}</div>`;
 }
 function _repRenderCharts(m, cur) {
     _repChartCtx = { m, cur };
-    const chron = m.rows.slice().reverse(); // oldest → newest
-    // Only plot quarters that actually have a value — no empty leading/gap bars.
-    const mk = (key) => chron.filter(q => q[key] != null && !isNaN(q[key])).map(q => ({ label: _repQuarterLabel(q), value: q[key] }));
-    _REP_CHARTS.forEach(c => _repBarChart(c.canvas, mk(c.key), _repChartColor(c), cur));
+    if (typeof Chart === 'undefined') return;
+    _REP_CHARTS.forEach(c => {
+        const el = document.getElementById(c.canvas);
+        if (!el) return;
+        if (typeof _destroyChartOnCanvas === 'function') _destroyChartOnCanvas(el);
+        const series = ReportsEngine.yoySeries(m, c.key, { max: _repPairCount(), min: 4 });
+        if (!series.length) return;
+        _repCharts.push(new Chart(el, _repYoyBarConfig(c, series, cur, false)));
+    });
+    const gEl = document.getElementById('repChartGrowth');
+    if (gEl) {
+        if (typeof _destroyChartOnCanvas === 'function') _destroyChartOnCanvas(gEl);
+        _repCharts.push(new Chart(gEl, _repGrowthLineConfig(_repGrowthSeries(m), false)));
+    }
 }
 
-// ── Enlarge a trend chart in a modal ──
+// ── Enlarge a chart in a modal ──
 function _repEnlargeChart(key) {
-    const def = _REP_CHARTS.find(c => c.key === key);
-    if (!def || !_repChartCtx) return;
+    if (!_repChartCtx) return;
     const { m, cur } = _repChartCtx;
-    const chron = m.rows.slice().reverse();
-    const series = chron.filter(q => q[key] != null && !isNaN(q[key])).map(q => ({ label: _repQuarterLabel(q), value: q[key] }));
+    const isGrowth = key === 'growth';
+    const def = isGrowth ? { title: 'צמיחת הכנסות שנתית (YoY %)' } : _REP_CHARTS.find(c => c.key === key);
+    if (!def) return;
 
     _repCloseChartModal();
     const ov = document.createElement('div');
     ov.id = 'repChartModal';
     ov.className = 'rep-chart-modal';
     ov.innerHTML = `
-      <div class="rep-chart-modal-box" dir="rtl">
+      <div class="rep-chart-modal-box" dir="rtl" role="dialog" aria-modal="true" aria-label="${def.title}">
         <div class="rep-chart-modal-head">
           <span class="rep-chart-modal-title">${def.title} · ${m.companyName || m.symbol}</span>
           <button class="rep-chart-modal-x" onclick="_repCloseChartModal()" aria-label="סגור">✕</button>
         </div>
         <div class="rep-chart-modal-canvas"><canvas id="repChartBig"></canvas></div>
-        <div class="rep-chart-modal-foot">8 רבעונים אחרונים · ${def.title}</div>
+        <div class="rep-chart-modal-foot">עד 8 רבעונים · כל רבעון מול אותו רבעון שנה קודם</div>
       </div>`;
     ov.addEventListener('click', (e) => { if (e.target === ov) _repCloseChartModal(); });
     document.body.appendChild(ov);
@@ -2144,18 +2437,9 @@ function _repEnlargeChart(key) {
 
     const el = document.getElementById('repChartBig');
     if (el && typeof Chart !== 'undefined') {
-        _repBigChart = new Chart(el, {
-            type: 'bar',
-            data: { labels: series.map(s => s.label), datasets: [{ data: series.map(s => s.value), backgroundColor: _repChartColor(def), borderRadius: 4, maxBarThickness: 64 }] },
-            options: {
-                responsive: true, maintainAspectRatio: false,
-                plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => _repFmtMoney(c.parsed.y, cur) } } },
-                scales: {
-                    x: { ticks: { color: _repChartTheme().tick, font: { size: 13 } }, grid: { display: false } },
-                    y: { ticks: { color: _repChartTheme().tick, font: { size: 13 }, callback: (val) => _repFmtMoney(val, cur) }, grid: { color: _repChartTheme().grid } },
-                },
-            },
-        });
+        _repBigChart = isGrowth
+            ? new Chart(el, _repGrowthLineConfig(ReportsEngine.yoySeries(m, 'revenue', { max: 8, min: 1 }).filter(p => p.yaValue != null), true))
+            : new Chart(el, _repYoyBarConfig(def, ReportsEngine.yoySeries(m, key, { max: 8, min: 4 }), cur, true));
     }
     document.addEventListener('keydown', _repChartModalEsc);
 }
@@ -2173,7 +2457,9 @@ function _repChartModalEsc(e) { if (e.key === 'Escape') _repCloseChartModal(); }
 // symbol + report date) and then served from localStorage on every later view — so we don't
 // re-call Gemini (whose free tier is rate-limited) for a report we already analyzed. One
 // gentle retry on a transient/rate failure; no retry storm (that only triggers more 429s).
-function _repAiCacheKey(m) { return `rep_ai_v4_${m.symbol}_${m.asOf || 'na'}`; }
+// v5: the context names the compared quarters ("Q3 2026 מול Q3 2025") — older cached analyses don't.
+const _REP_AI_VER = 5;
+function _repAiCacheKey(m) { return `rep_ai_v${_REP_AI_VER}_${m.symbol}_${m.asOf || 'na'}`; }
 // Fill an AI section, and hide its whole section (title included) when there's nothing to show —
 // "what we have no data on simply doesn't appear", rather than an empty heading or a placeholder.
 function _repSetAiSec(containerId, wrapperId, html) {
@@ -2251,7 +2537,7 @@ async function _repLoadAI(m, attempt) {
         const r = await fetch('/api/vision?mode=swot', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ symbol: m.symbol, company: m.companyName, sector: m.sector, context: ctx }),
+            body: JSON.stringify({ symbol: m.symbol, company: m.companyName, sector: m.sector, asOf: m.asOf || null, v: _REP_AI_VER, context: ctx }),
         });
         const j = await r.json();
         if (!r.ok || j.error || !j.swot) throw new Error(j.message || 'ai failed');

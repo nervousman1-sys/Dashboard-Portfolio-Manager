@@ -33,8 +33,14 @@ test('zero base / missing values', () => {
 test('drop to exactly 0 against a positive base is a clean −100%', () => {
     near(S.pctChange(0, 25).value, -1, 1e-12, 'value');
 });
-test('a deeper loss compares against |base| (−10 → −20 = −100%)', () => {
-    near(S.pctChange(-20, -10).value, -1, 1e-12, 'value');
+test('a negative base is never a % base (loss −10 → −20, or −10 → −5) → neg_base, raw kept', () => {
+    const c = S.pctChange(-20, -10);
+    assert.strictEqual(c.comparable, false);
+    assert.strictEqual(c.reason, 'neg_base');
+    assert.strictEqual(c.value, null);
+    near(c.raw, -1, 1e-12, 'raw');
+    assert.strictEqual(S.pctChange(-5, -10).reason, 'neg_base');
+    assert.ok(S.ncTooltip('neg_base').includes('שלילי'));
 });
 
 suite('Engine applies the guard');
