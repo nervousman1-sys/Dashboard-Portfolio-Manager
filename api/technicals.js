@@ -115,12 +115,27 @@ function _ndxClean(list) {
         .filter(t => /^[A-Z][A-Z0-9\-]{0,6}$/.test(t)))];
 }
 
+// Last-resort Nasdaq-100 list: Nasdaq's official components as of 2026-12-18 (api.nasdaq.com,
+// 101 rows). api.nasdaq.com and Slickcharts both refuse Vercel's datacenter IPs (verified
+// 2026-12-19: hang / blocked from production, instant from a home connection) and Wikipedia
+// dropped its constituents table — so without this the ndx board tab and the agent's ndx
+// universe came back empty. Used ONLY when every live source fails; that response is cached for
+// one day (not seven) so the live sources are retried daily. Refresh after the annual December
+// reconstitution (effective the Monday after the third Friday) or a mid-year replacement.
+const NDX_SNAPSHOT_DATE = '2026-12-18';
+const NDX_SNAPSHOT = ('AAPL ABNB ADBE ADI ADP ADSK AEP ALAB ALNY AMAT AMD AMGN AMZN APP ARM ASML AVGO AXON BKNG BKR '
+    + 'CCEP CDNS CEG CMCSA COST CPRT CRWD CRWV CSCO CSX CTAS DASH DDOG DXCM EXC FANG FAST FER FTNT GEHC GILD GOOG GOOGL '
+    + 'HON HONA IDXX INTC INTU ISRG KDP KLAC LIN LITE LRCX MAR MCHP MDLZ MELI META MNST MPWR MRNA MRVL MSFT MSTR MU NBIS '
+    + 'NFLX NVDA NXPI ODFL ORLY PANW PAYX PCAR PDD PEP PLTR PYPL QCOM REGN RKLB ROP ROST SBUX SHOP SNDK SNPS SPCX STX TER '
+    + 'TMUS TRI TSLA TTWO TXN VRTX WDAY WDC WMT XEL').split(' ');
+const _BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
 async function fetchNasdaq100() {
-    // 1) Nasdaq's OWN index-components API (authoritative, ~103 rows incl. dual classes).
+    // 1) Nasdaq's OWN index-components API (authoritative, ~101 rows incl. dual classes).
     try {
         const r = await fetchWithTimeout('https://api.nasdaq.com/api/quote/list-type/nasdaq100', {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Accept': 'application/json', 'Accept-Language': 'en-US' },
-        }, 6000);
+            headers: { 'User-Agent': _BROWSER_UA, 'Accept': 'application/json, text/plain, */*', 'Accept-Language': 'en-US,en;q=0.9', 'Origin': 'https://www.nasdaq.com', 'Referer': 'https://www.nasdaq.com/' },
+        }, 4000);
         if (r.ok) {
             const j = await r.json();
             const rows = (j && j.data && j.data.data && j.data.data.rows) || [];
@@ -131,8 +146,8 @@ async function fetchNasdaq100() {
     // 2) Slickcharts constituents page (server-rendered table: <a href="/symbol/AAPL">AAPL</a>).
     try {
         const r = await fetchWithTimeout('https://www.slickcharts.com/nasdaq100', {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Accept': 'text/html' },
-        }, 6000);
+            headers: { 'User-Agent': _BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+        }, 4000);
         if (r.ok) {
             const html = await r.text();
             const re = /<a href="\/symbol\/([A-Z][A-Z0-9.\-]{0,6})">\1<\/a>/g;
@@ -141,17 +156,24 @@ async function fetchNasdaq100() {
             const out = _ndxClean(found);
             if (out.length >= 80) return out;
         }
-    } catch (e) { /* fall through to the Wikipedia parse */ }
+    } catch (e) { /* next source */ }
     // 3) The Wikipedia constituents table (only useful if the article restores it).
-    const r = await fetchWithTimeout('https://en.wikipedia.org/wiki/Nasdaq-100', { headers: { ...UA, Accept: 'text/html' } }, 6000);
-    const html = await r.text();
-    const sect = html.split('id="constituents"')[1] || html;
-    const out = new Set();
-    // <tr[^>]*> — tolerate Parsoid row attributes (see fetchSP500).
-    const rowRe = /<tr[^>]*>\s*<td[^>]*>\s*(?:<a [^>]*>)?([A-Z][A-Z0-9.\-]{0,6})(?:<\/a>)?\s*<\/td>/g;
-    let m;
-    while ((m = rowRe.exec(sect)) !== null) out.add(m[1].replace('.', '-'));
-    return [...out];
+    try {
+        const r = await fetchWithTimeout('https://en.wikipedia.org/wiki/Nasdaq-100', { headers: { ...UA, Accept: 'text/html' } }, 4000);
+        const html = await r.text();
+        const sect = html.split('id="constituents"')[1] || '';
+        const found = [];
+        // <tr[^>]*> — tolerate Parsoid row attributes (see fetchSP500).
+        const rowRe = /<tr[^>]*>\s*<td[^>]*>\s*(?:<a [^>]*>)?([A-Z][A-Z0-9.\-]{0,6})(?:<\/a>)?\s*<\/td>/g;
+        let m;
+        while ((m = rowRe.exec(sect)) !== null) found.push(m[1]);
+        const out = _ndxClean(found);
+        if (out.length >= 80) return out;
+    } catch (e) { /* → snapshot */ }
+    // 4) Dated snapshot (see NDX_SNAPSHOT). `source` lets the endpoint shorten its cache.
+    const snap = NDX_SNAPSHOT.slice();
+    snap.source = 'snapshot-' + NDX_SNAPSHOT_DATE;
+    return snap;
 }
 
 // ── Russell 2000 (small/mid-cap US) — Nasdaq's public screener → tickers + sectors + market cap. ──
@@ -539,8 +561,10 @@ module.exports = async (req, res) => {
                     const s = _CRYPTO_OVERRIDE.has(t) ? 'Crypto' : (_SP_SECTORS[t] || _EXTRA_SECTORS[t] || _CORE_US[t]);
                     if (s) sectors[t] = s;
                 });
-                res.setHeader('Cache-Control', 's-maxage=604800, stale-while-revalidate=2592000');
-                res.status(200).json({ tickers: all, sectors, count: all.length, asOf: new Date().toISOString().slice(0, 10) });
+                // NDX served from the dated snapshot → cache 1 day so the live sources get retried.
+                const snapshot = market === 'ndx' && ndx.source ? ndx.source : null;
+                res.setHeader('Cache-Control', snapshot ? 's-maxage=86400, stale-while-revalidate=604800' : 's-maxage=604800, stale-while-revalidate=2592000');
+                res.status(200).json({ tickers: all, sectors, count: all.length, source: snapshot || 'live', asOf: new Date().toISOString().slice(0, 10) });
                 return;
             }
             const [sp, ndx] = await Promise.all([fetchSP500(), fetchNasdaq100()]);
