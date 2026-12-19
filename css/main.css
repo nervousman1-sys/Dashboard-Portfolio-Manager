@@ -13422,3 +13422,9 @@ html.day-mode .fw-to-options { color: #0e3a44; background: rgba(8,145,178,0.12);
     .rep-chart-growth .rep-chart-canvas { height: 160px; }
     .rep-charts-sub { font-size: 11.5px; }
 }
+
+/* ═══ REPORTS — the "ייצוא PDF" button in the phone action bar (2026-12) ═══
+   Isolated mobile block (desktop untouched): the 2×2 action grid gets a fifth, full-width row. */
+@media (max-width: 768px) {
+    .rep-detail-top .rep-pdf-btn { order: 5; grid-column: 1 / -1; }
+}

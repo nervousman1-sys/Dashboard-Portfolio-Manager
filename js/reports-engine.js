@@ -437,7 +437,7 @@
         if (isNum(a.currentRatio))
             add(`יחס שוטף ${a.currentRatio.toFixed(2)} — ${a.currentRatio >= 1.5 ? 'נזילות איתנה' : (a.currentRatio < 1 ? 'נזילות מתוחה' : 'נזילות סבירה')}.`, a.currentRatio >= 1.5 ? 'pos' : (a.currentRatio < 1 ? 'neg' : 'neutral'));
         if (isNum(ctx.valuation.peTrailing))
-            add(`מכפיל רווח (P/E, 12ח') ${ctx.valuation.peTrailing.toFixed(1)}.`, 'neutral');
+            add(`מכפיל רווח (P/E, שנים-עשר חודשים) ${ctx.valuation.peTrailing.toFixed(1)}.`, 'neutral');
         if (ctx.beat && ctx.beat.label && ctx.beat.label !== 'אין נתונים')
             add(`מגמה: ${ctx.beat.label}.`, ctx.beat.improved ? 'pos' : 'neutral');
         return pts;

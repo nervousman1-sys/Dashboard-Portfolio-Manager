@@ -1,6 +1,6 @@
 // ========== SERVICE WORKER - Stale-While-Revalidate Cache Strategy ==========
 
-const CACHE_NAME = 'portfolio-dashboard-v489';
+const CACHE_NAME = 'portfolio-dashboard-v490';
 
 // Static assets to cache on install
 const STATIC_ASSETS = [
@@ -92,6 +92,8 @@ const NETWORK_FIRST_FILES = [
     'technical-view.js',
     'reports-view.js',
     'reports-engine.js',
+    'report-print.js',
+    'report-print.css',
     'report-sanity.js',
     'stress-test.js',
     'scanner-agent.js',

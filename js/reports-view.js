@@ -144,6 +144,7 @@ function openReportsPage() {
 function closeReportsPage() {
     const page = document.getElementById('reportsPage');
     if (!page) return;
+    if (typeof _rpCleanup === 'function') _rpCleanup();
     _repDestroyCharts();
     page.classList.remove('active');
     page.innerHTML = '';
@@ -1361,6 +1362,7 @@ function _repRenderReport(symbol, report, ctx) {
 
 // ── Detail: fetch report on demand → engine → render ──
 async function openReportDetail(symbol) {
+    if (typeof _rpCleanup === 'function') _rpCleanup();   // drop a print sheet prepared for the previous company
     _repView = 'detail';
     _repCmpIdx = 0;          // a new company opens on its latest quarter
     _repDestroyCharts();
@@ -1428,6 +1430,7 @@ async function openReportDetail(symbol) {
 }
 
 function backToReportsList() {
+    if (typeof _rpCleanup === 'function') _rpCleanup();
     _repView = 'list';
     _repDestroyCharts();
     if (typeof updateURLState === 'function') updateURLState({ view: 'reports', mkt: _repMarket, sym: null });
@@ -1789,26 +1792,46 @@ function _repQuarterTitle(q) {
     if (!L) return '';
     return `${L.cal}${L.fiscal ? ` · רבעון פיסקלי ${L.fiscal}` : ''} · הסתיים ${L.end}`;
 }
-// A change from the engine → its cell. pct/pp are green/red; balance-sheet lines are neutral.
-function _repChangeHtml(ch, cur) {
+// A change from the engine → what to show, independent of markup (the screen table and the PDF
+// export render the same parts):
+//   null                                   → no change to show ("—")
+//   { nc: true, text, title }              → not comparable, with the reason for the tooltip/legend
+//   { num, unit, tone }                    → num = signed number text (LTR), unit = ' נק׳' for pp,
+//                                            tone = 'up' | 'down' | '' (zero) | 'neutral' (balance sheet)
+function _repChangeParts(ch, cur) {
     const San = window.ReportSanity;
-    if (!ch || ch.reason === 'missing' || ch.reason === 'no_base') return '<span class="rep-chg rep-chg-none">—</span>';
-    if (ch.value == null) {
-        return `<span class="rep-chg rep-nc" title="${_repEsc(San ? San.ncTooltip(ch.reason, ch.raw) : '')}">${San ? San.NC_LABEL : 'לא בר השוואה'}</span>`;
-    }
+    if (!ch || ch.reason === 'missing' || ch.reason === 'no_base') return null;
+    if (ch.value == null) return { nc: true, text: San ? San.NC_LABEL : 'לא בר השוואה', title: San ? San.ncTooltip(ch.reason, ch.raw) : '' };
     // A change below display precision is zero — never "-0.00" / "+0.0 נק׳".
     const prec = { pp: 0.0005, abs: 0.005, diff: 0.5, pctN: 0.0005, pct: 0.0005 }[ch.type] || 0.0005;
     const v = Math.abs(ch.value) < prec ? 0 : ch.value;
     const sign = v > 0 ? '+' : '';
-    // Numbers sit in an LTR isolate: in Hebrew (RTL) text a bare "+58.5%" renders as "58.5%+".
-    const n = (t) => `<span dir="ltr">${t}</span>`;
+    const tone = v > 0 ? 'up' : (v < 0 ? 'down' : '');
     switch (ch.type) {
-        case 'pp': return `<span class="rep-chg ${_repDeltaClass(Math.abs(v) < 0.0005 ? 0 : v)}">${n(sign + (v * 100).toFixed(1))} נק׳</span>`;
-        case 'pctN': return `<span class="rep-chg rep-chg-neutral">${n(_repFmtPct(v, true))}</span>`;
-        case 'diff': return `<span class="rep-chg rep-chg-neutral">${n(sign + _repFmtMoney(v, cur))}</span>`;
-        case 'abs': return `<span class="rep-chg rep-chg-neutral">${n(sign + v.toFixed(2))}</span>`;
-        default: return `<span class="rep-chg ${_repDeltaClass(v)}">${n(_repFmtPct(v, true))}</span>`;
+        case 'pp': return { num: sign + (v * 100).toFixed(1), unit: ' נק׳', tone };
+        case 'pctN': return { num: _repFmtPct(v, true), unit: '', tone: 'neutral' };
+        case 'diff': return { num: sign + _repFmtMoney(v, cur), unit: '', tone: 'neutral' };
+        case 'abs': return { num: sign + v.toFixed(2), unit: '', tone: 'neutral' };
+        default: return { num: _repFmtPct(v, true), unit: '', tone };
     }
+}
+// A change from the engine → its cell. pct/pp are green/red; balance-sheet lines are neutral.
+function _repChangeHtml(ch, cur) {
+    const p = _repChangeParts(ch, cur);
+    if (!p) return '<span class="rep-chg rep-chg-none">—</span>';
+    if (p.nc) return `<span class="rep-chg rep-nc" title="${_repEsc(p.title)}">${p.text}</span>`;
+    const cls = p.tone === 'neutral' ? 'rep-chg-neutral' : (p.tone === 'up' ? 'rep-up' : (p.tone === 'down' ? 'rep-down' : ''));
+    // Numbers sit in an LTR isolate: in Hebrew (RTL) text a bare "+58.5%" renders as "58.5%+".
+    return `<span class="rep-chg ${cls}"><span dir="ltr">${p.num}</span>${p.unit}</span>`;
+}
+// The year-over-year change of one grid cell (a quarter's growth / margin line), or null when the
+// line has no year-ago comparison (balance-sheet lines, no year-ago quarter, no value).
+const _repGrowthKeys = () => new Set([...(ReportsEngine.PCT_METRICS || []), ...(ReportsEngine.PP_METRICS || [])]);
+function _repGridChange(q, key, growth) {
+    if (!(growth || _repGrowthKeys()).has(key) || !(q._yoyIdx >= 0) || !_repHas(q[key])) return null;
+    const yk = 'yoy' + key.charAt(0).toUpperCase() + key.slice(1);
+    const ch = { type: (ReportsEngine.CHANGE_TYPE || {})[key] || 'pct', value: q[yk], reason: q[yk + 'NC'] || (q[yk] == null ? 'missing' : null), raw: q[yk + 'NCRaw'] };
+    return ch.reason === 'missing' ? null : ch;
 }
 
 function _repTableBlockHtml(m) {
@@ -1876,8 +1899,7 @@ function _repCompareTableHtml(m, c) {
 function _repGridTableHtml(m, rows) {
     const cur = _repCurSym(m);
     const defs = _repTableDefs(cur);
-    const growth = new Set([...(ReportsEngine.PCT_METRICS || []), ...(ReportsEngine.PP_METRICS || [])]);
-    const cap = (k) => k.charAt(0).toUpperCase() + k.slice(1);
+    const growth = _repGrowthKeys();
     const qHead = rows.map(q => {
         const short = window.ReportSanity ? window.ReportSanity.quarterLabels(q).calShort : _repQuarterLabel(q);
         const noBase = !(q._yoyIdx >= 0);
@@ -1888,13 +1910,10 @@ function _repGridTableHtml(m, rows) {
         if (!rows.some(q => _repHas(q[d.key]))) return '';
         const cells = rows.map(q => {
             let chip = '';
-            if (growth.has(d.key) && q._yoyIdx >= 0 && _repHas(q[d.key])) {
-                const yk = 'yoy' + cap(d.key);
-                const ch = { type: (ReportsEngine.CHANGE_TYPE || {})[d.key] || 'pct', value: q[yk], reason: q[yk + 'NC'] || (q[yk] == null ? 'missing' : null), raw: q[yk + 'NCRaw'] };
-                if (ch.reason !== 'missing') {
-                    const yaShort = window.ReportSanity ? window.ReportSanity.quarterLabels({ date: q._yoyDate }).calShort : '';
-                    chip = `<span class="rep-delta rep-delta-wrap" title="לעומת ${_repEsc(q.yoyLabel || '')} (הרבעון המקביל אשתקד)">${_repChangeHtml(ch, cur)} <span class="rep-delta-ref">מול ${yaShort}</span></span>`;
-                }
+            const ch = _repGridChange(q, d.key, growth);
+            if (ch) {
+                const yaShort = window.ReportSanity ? window.ReportSanity.quarterLabels({ date: q._yoyDate }).calShort : '';
+                chip = `<span class="rep-delta rep-delta-wrap" title="לעומת ${_repEsc(q.yoyLabel || '')} (הרבעון המקביל אשתקד)">${_repChangeHtml(ch, cur)} <span class="rep-delta-ref">מול ${yaShort}</span></span>`;
             }
             return `<td><span dir="ltr">${d.fmt(q[d.key], q)}</span>${_repDerivedMark(q, d.key)}${chip}</td>`;
         }).join('');
@@ -1988,6 +2007,7 @@ function _repRenderDetail(m) {
             <button class="rep-watch-btn ${_repIsWatched(m.symbol) ? 'on' : ''}" id="repWatchDetailBtn" onclick="_repToggleWatch('${m.symbol}')">${_repIsWatched(m.symbol) ? '★ במעקב' : '☆ הוסף למעקב'}</button>
             <button class="rep-tech-link" onclick="openTechnicalForTicker('${m.symbol}')" title="פתח את ${(m.companyName || m.symbol).replace(/'/g, '')} בניתוח הטכני">📈 ניתוח טכני →</button>
             <button class="rep-web-link" onclick="_repOpenWebsite('${m.symbol}', this)" title="פתח את האתר הרשמי של ${(m.companyName || m.symbol).replace(/'/g, '')}">🔗 אתר החברה →</button>
+            <button type="button" class="rep-web-link rep-pdf-btn" id="repPdfBtn" onclick="exportReportPdf(this)" title="הפקת דוח PDF מעוצב של החברה (A4) — להדפסה או לשמירה"><span aria-hidden="true">📄</span> <span class="rep-pdf-label">ייצוא PDF</span></button>
         </div>
 
         <div class="rep-head">
@@ -2266,7 +2286,7 @@ const _repYoyLabelPlugin = {
         ctx.direction = 'ltr';                           // numbers only — keep the sign on the left
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
-        ctx.font = `700 ${opts.size || 10}px ${(typeof Chart !== 'undefined' && Chart.defaults.font.family) || 'sans-serif'}`;
+        ctx.font = `700 ${opts.size || 10}px ${opts.family || (typeof Chart !== 'undefined' && Chart.defaults.font.family) || 'sans-serif'}`;
         opts.series.forEach((p, i) => {
             const ch = p.change;
             if (!ch || ch.value == null) return;          // no year-ago / not comparable → tooltip explains
@@ -2287,17 +2307,23 @@ function _repZeroGrid(th) {
         lineWidth: (c) => (c.tick && c.tick.value === 0) ? 1.5 : 1,
     };
 }
-function _repYoyBarConfig(def, series, cur, big) {
-    const th = _repChartTheme();
-    const fs = big ? 13 : 9;
-    const up = _repCssVar('--accent-green', '#22c55e'), down = _repCssVar('--accent-red', '#ef4444');
-    return {
+// Light chart chrome for the PDF export — the page is always white, whatever the screen theme.
+const _REP_PRINT_THEME = { tick: '#3b4352', grid: 'rgba(15,20,32,0.10)', zero: 'rgba(15,20,32,0.55)' };
+// pr (PDF export only): { up, down, family, dpr } → day-mode colours on white, a fixed-size canvas,
+// no animation / legend / tooltip (the export draws its own HTML legend), devicePixelRatio pr.dpr.
+function _repYoyBarConfig(def, series, cur, big, pr) {
+    const th = pr ? _REP_PRINT_THEME : _repChartTheme();
+    const fs = big ? 13 : (pr ? 9.5 : 9);
+    const up = pr ? pr.up : _repCssVar('--accent-green', '#22c55e'), down = pr ? pr.down : _repCssVar('--accent-red', '#ef4444');
+    const curColor = pr ? (def.dayColor || def.color) : _repChartColor(def);
+    const yaColor = pr ? (def.yaDayColor || '#8c8576') : _repYaColor(def);
+    const cfg = {
         type: 'bar',
         data: {
             labels: series.map(p => big ? p.label : p.short),
             datasets: [
-                { label: 'אשתקד', data: series.map(p => p.yaValue), backgroundColor: _repYaColor(def), borderRadius: 4, categoryPercentage: 0.72, barPercentage: 0.88, maxBarThickness: big ? 40 : 18 },
-                { label: 'השנה', data: series.map(p => p.value), backgroundColor: _repChartColor(def), borderRadius: 4, categoryPercentage: 0.72, barPercentage: 0.88, maxBarThickness: big ? 40 : 18 },
+                { label: 'אשתקד', data: series.map(p => p.yaValue), backgroundColor: yaColor, borderRadius: 4, categoryPercentage: 0.72, barPercentage: 0.88, maxBarThickness: big ? 40 : 18 },
+                { label: 'השנה', data: series.map(p => p.value), backgroundColor: curColor, borderRadius: 4, categoryPercentage: 0.72, barPercentage: 0.88, maxBarThickness: big ? 40 : 18 },
             ],
         },
         options: {
@@ -2326,7 +2352,7 @@ function _repYoyBarConfig(def, series, cur, big) {
                         },
                     },
                 },
-                repYoy: { series, up, down, size: big ? 13 : (_repPairCount() < 8 ? 8.5 : 9.5) },
+                repYoy: { series, up, down, size: big ? 13 : (pr ? 9 : (_repPairCount() < 8 ? 8.5 : 9.5)), family: pr ? pr.family : null },
             },
             scales: {
                 x: { ticks: { color: th.tick, font: { size: fs } }, grid: { display: false } },
@@ -2335,6 +2361,14 @@ function _repYoyBarConfig(def, series, cur, big) {
         },
         plugins: [_repYoyLabelPlugin],
     };
+    if (pr) {
+        const o = cfg.options;
+        o.responsive = false; o.animation = false; o.events = []; o.devicePixelRatio = pr.dpr || 2;
+        o.plugins.legend = { display: false };
+        o.plugins.tooltip = { enabled: false };
+        if (pr.family) { o.scales.x.ticks.font.family = pr.family; o.scales.y.ticks.font.family = pr.family; }
+    }
+    return cfg;
 }
 // Revenue growth YoY (%), one point per quarter that has a comparable year-ago quarter.
 function _repGrowthLineConfig(series, big) {
@@ -2508,6 +2542,7 @@ function _repFallbackSwotHtml(m) {
 }
 
 function _repApplyAI(j, m) {
+    if (m) m._ai = j;   // the PDF export prints the AI summary / SWOT only when one was loaded
     const swot = j.swot || {};
     const swotHasContent = ['strengths', 'weaknesses', 'opportunities', 'threats'].some(k => Array.isArray(swot[k]) && swot[k].length);
     _repSetAiSec('repSummary', 'repSecSummary', _repSummaryHtml(j.summary || {}));

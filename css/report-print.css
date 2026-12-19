@@ -1,0 +1,243 @@
+/* ========== FINANCIAL REPORT → PDF (js/report-print.js) ==========
+   #repPrint is the print sheet of the financial-report page: hidden on screen, and the ONLY thing
+   printed while html.rep-print-mode is set. Always light (white paper, dark ink), whatever the screen
+   theme. Other prints — the client report in js/modals.js — never get that class, so the existing
+   @media print rules in css/main.css apply to them unchanged. The sheet uses its own named page
+   ("rep"), so the A4 size, the margins and the page numbers below never touch any other print.
+
+   Ink palette (on white): ink #0f1420 (brand navy) · text #1f2633 · muted #5d6676 · rules #c9d0da /
+   #e3e7ed · panel #f3f5f8 · accent #1d4f91 · up #157a3c · down #b42318 · amber #9a6100. */
+
+#repPrint { display: none; }
+
+@page rep {
+    size: A4 portrait;
+    margin: 15mm;
+    /* Page number where margin boxes are supported (Chrome 131+). "1/4" has no spaces, so it reads
+       the same in an RTL or LTR margin box. */
+    @bottom-left {
+        content: counter(page) "/" counter(pages);
+        font-family: Heebo, Assistant, Arial, sans-serif;
+        font-size: 7.5pt;
+        color: #5d6676;
+    }
+}
+
+@media print {
+    html.rep-print-mode,
+    html.rep-print-mode body {
+        background: #fff !important;
+        color: #1f2633 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        width: auto !important;
+        height: auto !important;
+        min-height: 0 !important;
+        overflow: visible !important;
+        position: static !important;
+        top: auto !important;
+        transform: none !important;
+        filter: none !important;
+    }
+    html.rep-print-mode::before, html.rep-print-mode::after,
+    html.rep-print-mode body::before, html.rep-print-mode body::after { display: none !important; }
+    html.rep-print-mode body > *:not(#repPrint) { display: none !important; }
+    html.rep-print-mode #repPrint { display: block !important; page: rep; }
+
+    /* The app's native print sheet applies its own (zero) margins and ignores @page margins, so the
+       15 mm page margin is drawn inside the sheet (js/report-print.js also sets @page rep margin 0). */
+    html.is-app.rep-print-mode #repPrint .rp-frame > thead > tr > td,
+    html.is-app.rep-print-mode #repPrint .rp-frame > tbody > tr > td,
+    html.is-app.rep-print-mode #repPrint .rp-frame > tfoot > tr > td { padding-left: 15mm; padding-right: 15mm; }
+    html.is-app.rep-print-mode #repPrint .rp-frame > thead > tr > td { padding-top: 15mm; }
+    html.is-app.rep-print-mode #repPrint .rp-foot-space { height: 30mm; }
+    html.is-app.rep-print-mode #repPrint .rp-foot-fixed { left: 15mm; right: 15mm; bottom: 12mm; }
+}
+
+/* ── The sheet ── */
+#repPrint {
+    --rp-ink: #0f1420;
+    --rp-text: #1f2633;
+    --rp-muted: #5d6676;
+    --rp-rule: #c9d0da;
+    --rp-hair: #e3e7ed;
+    --rp-panel: #f3f5f8;
+    --rp-accent: #1d4f91;
+    --rp-up: #157a3c;
+    --rp-down: #b42318;
+    --rp-mid: #9a6100;
+    direction: rtl;
+    text-align: right;
+    color: var(--rp-text);
+    background: #fff;
+    font-family: 'Assistant', 'Heebo', 'Segoe UI', Arial, sans-serif;
+    font-size: 9.2pt;
+    font-weight: 400;
+    line-height: 1.45;
+    letter-spacing: normal;
+    word-spacing: normal;
+    text-shadow: none;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+#repPrint *, #repPrint *::before, #repPrint *::after {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    text-shadow: none;
+    box-shadow: none;
+    animation: none;
+    transition: none;
+}
+#repPrint .rp-muted { color: var(--rp-muted); font-weight: 400; }
+
+/* Frame: thead = the header on every page, tfoot = room for the fixed footer on every page. */
+#repPrint .rp-frame { width: 100%; border-collapse: collapse; border-spacing: 0; table-layout: fixed; margin: 0; background: none; }
+#repPrint .rp-frame > thead { display: table-header-group; }
+#repPrint .rp-frame > tfoot { display: table-footer-group; }
+#repPrint .rp-frame > * > tr { break-inside: auto; }
+#repPrint .rp-frame > * > tr > td { padding: 0; border: 0; vertical-align: top; background: none; text-align: right; }
+
+/* Header */
+#repPrint .rp-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 6mm;
+    padding-bottom: 2.4mm; margin-bottom: 5mm; border-bottom: 0.6pt solid var(--rp-ink);
+}
+#repPrint .rp-head-id { min-width: 0; }
+#repPrint .rp-head-name { font-family: 'Heebo', 'Assistant', Arial, sans-serif; font-weight: 700; font-size: 10.5pt; line-height: 1.2; color: var(--rp-ink); }
+#repPrint .rp-head-sub { font-size: 8pt; color: var(--rp-muted); margin-top: 0.6mm; }
+/* The lockup PNG (837×288) starts with the sidebar's ☰ icon — crop it off: only x ≥ 118 shows. */
+#repPrint .rp-logo { flex: 0 0 auto; position: relative; width: 38mm; height: calc(38mm * 288 / 719); overflow: hidden; direction: ltr; }
+#repPrint .rp-logo img { position: absolute; top: 0; left: calc(-38mm * 118 / 719); width: calc(38mm * 837 / 719); height: auto; max-width: none; display: block; }
+#repPrint .rp-logo-text { font-family: 'Heebo', Arial, sans-serif; font-weight: 800; font-size: 12pt; letter-spacing: 0.08em; color: var(--rp-ink); }
+
+/* Footer: fixed → printed at the bottom of every page */
+#repPrint .rp-foot-fixed { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; }
+#repPrint .rp-foot { border-top: 0.5pt solid var(--rp-rule); padding-top: 1.6mm; font-size: 7pt; line-height: 1.4; color: var(--rp-muted); }
+#repPrint .rp-foot-disc { margin-top: 0.4mm; color: var(--rp-text); font-weight: 600; }
+#repPrint .rp-foot-space { height: 15mm; }
+
+/* Stale-data warning (the amber banner of the screen) */
+#repPrint .rp-stale {
+    display: flex; align-items: flex-start; gap: 2.4mm; margin: 0 0 5mm; padding: 2.2mm 3mm;
+    background: #fff5dc; border: 0.6pt solid #e2b04a; border-radius: 1mm; color: #5e3b00;
+    font-size: 8.8pt; font-weight: 600; break-inside: avoid;
+}
+#repPrint .rp-stale-mark {
+    flex: 0 0 4mm; width: 4mm; height: 4mm; border-radius: 50%; background: #b7791f; color: #fff;
+    font-family: 'Heebo', Arial, sans-serif; font-weight: 800; font-size: 7.5pt; line-height: 4mm; text-align: center; margin-top: 0.4mm;
+}
+#repPrint .rp-stale-note { display: block; font-weight: 400; font-size: 8pt; margin-top: 0.5mm; }
+
+/* Cover: title + facts, and the score ring */
+#repPrint .rp-cover { display: flex; align-items: flex-start; justify-content: space-between; gap: 8mm; margin: 0 0 4.5mm; break-inside: avoid; }
+#repPrint .rp-cover-main { flex: 1 1 auto; min-width: 0; }
+#repPrint .rp-title { font-family: 'Heebo', 'Assistant', Arial, sans-serif; font-weight: 800; font-size: 19pt; line-height: 1.12; color: var(--rp-ink); margin: 0 0 1mm; padding: 0; border: 0; letter-spacing: -0.01em; }
+#repPrint .rp-title-sub { font-size: 9.4pt; color: var(--rp-muted); margin: 0 0 3mm; padding: 0; }
+#repPrint .rp-facts { display: grid; grid-template-columns: max-content 1fr; gap: 1.1mm 5mm; margin: 0; padding: 0; }
+#repPrint .rp-facts dt { margin: 0; color: var(--rp-muted); font-size: 8.6pt; font-weight: 400; }
+#repPrint .rp-facts dd { margin: 0; color: var(--rp-ink); font-size: 9.4pt; font-weight: 600; }
+#repPrint .rp-score { flex: 0 0 36mm; text-align: center; padding-top: 1mm; }
+#repPrint .rp-score svg { display: block; width: 23mm; height: 23mm; margin: 0 auto 1.4mm; overflow: visible; }
+#repPrint .rp-score-track { fill: none; stroke: var(--rp-hair); stroke-width: 7; }
+#repPrint .rp-score-arc { fill: none; stroke: var(--rp-accent); stroke-width: 7; stroke-linecap: round; }
+#repPrint .rp-score-good .rp-score-arc { stroke: var(--rp-up); }
+#repPrint .rp-score-mid .rp-score-arc { stroke: #b7791f; }
+#repPrint .rp-score-bad .rp-score-arc { stroke: var(--rp-down); }
+#repPrint .rp-score-num { font-family: 'Heebo', Arial, sans-serif; font-weight: 800; font-size: 25px; fill: var(--rp-ink); }
+#repPrint .rp-score-verdict { font-family: 'Heebo', 'Assistant', Arial, sans-serif; font-weight: 700; font-size: 10.5pt; color: var(--rp-ink); line-height: 1.2; }
+#repPrint .rp-score-cap { font-size: 7.6pt; color: var(--rp-muted); margin-top: 0.4mm; }
+
+/* Sections */
+#repPrint .rp-sec { margin: 0 0 4.2mm; }
+/* A list may continue on the next page, but its title always keeps its first two lines. */
+#repPrint .rp-sec-list .rp-list li:first-child { break-after: avoid; page-break-after: avoid; }
+#repPrint .rp-h2 {
+    font-family: 'Heebo', 'Assistant', Arial, sans-serif; font-weight: 700; font-size: 11.5pt; line-height: 1.3; color: var(--rp-ink);
+    margin: 0 0 1.8mm; padding: 0 0 1mm; border: 0; border-bottom: 0.5pt solid var(--rp-rule);
+    break-after: avoid; page-break-after: avoid; break-inside: avoid;
+}
+#repPrint .rp-h2-sub { font-family: 'Assistant', Arial, sans-serif; font-weight: 400; font-size: 8.4pt; color: var(--rp-muted); margin-inline-start: 2.5mm; }
+#repPrint .rp-intro { font-size: 8.2pt; color: var(--rp-muted); margin: 0 0 2.5mm; break-after: avoid; }
+#repPrint .rp-legend-note { font-size: 7.3pt; line-height: 1.45; color: var(--rp-muted); margin: 1.6mm 0 0; }
+
+/* Key figures — a ruled 2-column ledger */
+#repPrint .rp-figs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 0; border-top: 0.6pt solid var(--rp-ink); }
+#repPrint .rp-fig { display: flex; align-items: baseline; justify-content: space-between; gap: 3mm; padding: 1.5mm 0; border-bottom: 0.4pt solid var(--rp-hair); break-inside: avoid; }
+#repPrint .rp-fig:nth-child(odd) { padding-left: 5mm; border-left: 0.4pt solid var(--rp-hair); }   /* RTL: odd = right column */
+#repPrint .rp-fig:nth-child(even) { padding-right: 5mm; }
+#repPrint .rp-fig-label { color: var(--rp-muted); font-size: 8.6pt; }
+#repPrint .rp-fig-val { text-align: left; }
+#repPrint .rp-fig-num { display: block; font-family: 'Heebo', Arial, sans-serif; font-weight: 700; font-size: 11pt; line-height: 1.2; color: var(--rp-ink); font-variant-numeric: tabular-nums; }
+#repPrint .rp-fig-chg { display: block; font-size: 7.8pt; margin-top: 0.3mm; }
+#repPrint .rp-fig-sub { display: block; font-size: 7.4pt; color: var(--rp-muted); margin-top: 0.3mm; }
+#repPrint .rp-vs { color: var(--rp-muted); font-weight: 400; }
+#repPrint .rp-nodebt { font-family: 'Assistant', Arial, sans-serif; font-size: 9.4pt; font-weight: 700; color: var(--rp-ink); }
+
+/* Tables */
+#repPrint .rp-table { width: 100%; border-collapse: collapse; border-spacing: 0; table-layout: fixed; margin: 0; font-size: 8.2pt; background: none; }
+#repPrint .rp-table thead { display: table-header-group; }
+#repPrint .rp-table tr { break-inside: avoid; page-break-inside: avoid; }
+#repPrint .rp-table th {
+    background: var(--rp-panel); color: var(--rp-ink); font-family: 'Heebo', 'Assistant', Arial, sans-serif; font-weight: 700; font-size: 8.2pt;
+    text-align: center; vertical-align: bottom; padding: 1.1mm 1.3mm; border: 0; border-bottom: 0.6pt solid var(--rp-ink); line-height: 1.25;
+}
+#repPrint .rp-table td {
+    color: var(--rp-text); font-family: 'Heebo', 'Assistant', Arial, sans-serif; font-variant-numeric: tabular-nums;
+    text-align: center; vertical-align: middle; padding: 0.8mm 1.3mm; border: 0; border-bottom: 0.4pt solid var(--rp-hair); line-height: 1.3; background: none;
+}
+#repPrint .rp-table .rp-param { text-align: right; }
+#repPrint .rp-table td.rp-param { font-family: 'Assistant', 'Heebo', Arial, sans-serif; font-weight: 600; color: var(--rp-ink); }
+#repPrint .rp-table-cmp .rp-col-param { width: 34%; }
+#repPrint .rp-table-grid .rp-col-param { width: 24%; }
+#repPrint .rp-th-sub { display: block; font-family: 'Assistant', Arial, sans-serif; font-weight: 400; font-size: 6.9pt; color: var(--rp-muted); margin-top: 0.3mm; }
+#repPrint .rp-th-missing { color: var(--rp-mid); font-weight: 600; }
+#repPrint .rp-base { color: var(--rp-muted); }
+#repPrint .rp-cell-chg { display: block; font-size: 7.1pt; line-height: 1.25; margin-top: 0.2mm; }
+#repPrint .rp-chg { font-weight: 700; white-space: nowrap; }
+#repPrint .rp-up { color: var(--rp-up); }
+#repPrint .rp-down { color: var(--rp-down); }
+#repPrint .rp-neutral { color: var(--rp-text); font-weight: 600; }
+#repPrint .rp-nc { color: var(--rp-muted); font-weight: 600; font-size: 7.1pt; white-space: normal; }
+#repPrint .rp-chg-none { color: var(--rp-muted); font-weight: 400; }
+/* Markup reused from the screen formatters (js/reports-view.js _repTableDefs / _repDerivedMark) */
+#repPrint .rep-derived { color: var(--rp-accent); font-weight: 700; font-size: 70%; margin-inline-start: 0.4mm; vertical-align: super; line-height: 0; }
+#repPrint .rep-nodebt { color: var(--rp-muted); font-weight: 600; font-size: 7.6pt; background: none; border: 0; padding: 0; }
+#repPrint .rep-hint { display: none; }
+
+/* Charts — two per row, each with a title, units and its own legend */
+#repPrint .rp-chart-row { display: flex; gap: 6mm; margin: 0 0 3mm; break-inside: avoid; page-break-inside: avoid; }
+#repPrint .rp-chart { flex: 1 1 0; min-width: 0; margin: 0; padding: 1.8mm 0 0; border-top: 0.6pt solid var(--rp-ink); }
+#repPrint .rp-chart-empty { border-top: 0; }
+#repPrint .rp-chart figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 2mm; }
+#repPrint .rp-chart-t { font-family: 'Heebo', 'Assistant', Arial, sans-serif; font-weight: 700; font-size: 9.6pt; color: var(--rp-ink); }
+#repPrint .rp-chart-u { font-size: 7.1pt; color: var(--rp-muted); }
+#repPrint .rp-legend { display: flex; gap: 3.5mm; font-size: 7.4pt; color: var(--rp-text); margin: 0.8mm 0 1mm; }
+#repPrint .rp-legend i { display: inline-block; width: 2.6mm; height: 2.6mm; border-radius: 0.6mm; margin-inline-end: 1.2mm; vertical-align: -0.35mm; }
+#repPrint .rp-chart img { display: block; width: 100%; height: auto; max-width: none; }
+
+/* Lists */
+#repPrint .rp-list { list-style: none; margin: 0; padding: 0; }
+#repPrint .rp-list li { display: flex; align-items: flex-start; gap: 2.2mm; margin: 0; padding: 0.75mm 0; border-bottom: 0.4pt solid var(--rp-hair); font-size: 8.5pt; line-height: 1.42; break-inside: avoid; }
+#repPrint .rp-mark { flex: 0 0 3.4mm; text-align: center; font-size: 7pt; line-height: 1.9; }
+#repPrint .rp-mark-up { color: var(--rp-up); }
+#repPrint .rp-mark-down { color: var(--rp-down); }
+#repPrint .rp-mark-neutral { color: var(--rp-muted); font-size: 9pt; line-height: 1.5; }
+#repPrint .rp-sev { flex: 0 0 auto; font-family: 'Heebo', Arial, sans-serif; font-size: 6.9pt; font-weight: 700; line-height: 1.5; padding: 0 1.4mm; margin-top: 0.4mm; border: 0.5pt solid currentColor; border-radius: 0.8mm; }
+#repPrint .rp-sev-high { color: var(--rp-down); }
+#repPrint .rp-sev-warn { color: var(--rp-mid); }
+
+/* AI summary + SWOT */
+#repPrint .rp-ai-tag { display: inline-block; font-family: 'Heebo', Arial, sans-serif; font-size: 7pt; font-weight: 700; color: var(--rp-accent); border: 0.5pt solid var(--rp-accent); border-radius: 0.8mm; padding: 0 1.4mm; margin-inline-start: 2.5mm; vertical-align: 1px; line-height: 1.6; }
+#repPrint .rp-sum { display: grid; grid-template-columns: 34mm 1fr; gap: 1mm 4mm; margin: 0; font-size: 8.2pt; line-height: 1.42; }
+#repPrint .rp-sum dt { margin: 0; color: var(--rp-muted); font-weight: 600; }
+#repPrint .rp-sum dd { margin: 0; color: var(--rp-text); }
+#repPrint .rp-swot-row { display: flex; gap: 6mm; margin: 0 0 2.4mm; break-inside: avoid; }
+#repPrint .rp-swot-q { flex: 1 1 0; min-width: 0; }
+#repPrint .rp-swot-q h3 { font-family: 'Heebo', Arial, sans-serif; font-size: 9pt; font-weight: 700; color: var(--rp-ink); margin: 0 0 1mm; padding: 0 0 0.8mm; border-bottom: 0.4pt solid var(--rp-rule); }
+#repPrint .rp-swot-q ul { margin: 0; padding: 0 4mm 0 0; }
+#repPrint .rp-swot-q li { font-size: 8.1pt; line-height: 1.4; margin: 0.4mm 0; }
+#repPrint .rp-ai-note { font-size: 7.3pt; color: var(--rp-muted); margin: 0; }
+
+/* The button on the report page: busy state (its look comes from .rep-web-link) */
+.rep-pdf-btn[aria-busy="true"] { cursor: progress; }
