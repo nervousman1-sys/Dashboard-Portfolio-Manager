@@ -668,6 +668,47 @@ function _ohDrawPayoff(s, canvasId, withToday) {
 }
 
 // ═════ BUILDER ═════
+// Open a strategy the user's AI agent submitted (js/agent-hub.js) in the builder: same symbol, expiry and
+// legs, re-priced from the LIVE chain (the agent's premiums were a snapshot). Legs whose strike/expiry no
+// longer trade are skipped and reported. Nothing is executed — the user continues in the builder.
+async function ohLoadAgentStrategy(spec) {
+    const sym = _ohCleanSym(spec && spec.symbol);
+    if (!sym) return;
+    const toast = (m, t) => { if (typeof showToast === 'function') showToast(m, t || 'info'); };
+    toast(`טוען את שרשרת האופציות של ${sym}…`);
+    let ch;
+    try {
+        ch = await _ohChain(sym);
+        if (ch.noOptions) { toast(`ל-${sym} אין אופציות נסחרות.`, 'error'); return; }
+        const want = /^\d{4}-\d{2}-\d{2}$/.test(String(spec.expiry || '')) ? spec.expiry : null;
+        if (want && ch.expiry !== want) {
+            const e = (ch.expirations || []).find(x => x.date === want);
+            if (e) ch = await _ohChain(sym, e.epoch);
+            else toast(`הפקיעה ${_ohDate(want)} כבר לא נסחרת, לכן נטענה הפקיעה הקרובה.`);
+        }
+    } catch (e) { toast('טעינת שרשרת האופציות נכשלה. נסה שוב.', 'error'); return; }
+    const legs = []; let missed = 0;
+    for (const l of (Array.isArray(spec.legs) ? spec.legs : []).slice(0, 6)) {
+        const side = l.side === 'sell' ? -1 : 1;
+        const qty = Math.max(1, Math.min(l.type === 'stock' ? 100000 : 500, Math.round(+l.quantity || 1)));
+        if (l.type === 'stock') { legs.push({ kind: 'stock', side, qty, premium: ch.price }); continue; }
+        if (l.expiry && l.expiry !== ch.expiry) { missed++; continue; }
+        const c = ((l.type === 'call' ? ch.calls : ch.puts) || []).find(x => Math.abs(x.k - (+l.strike)) < 1e-6);
+        if (c) legs.push(_ohLeg(c, side, qty)); else missed++;
+    }
+    _ohHideSugg('builder'); _ohHideSugg('scan');
+    _ohTab = 'builder';
+    _ohBuilder.symbol = sym;
+    _ohBuilder.chain = ch;
+    _ohBuilder.legs = legs;
+    _ohBuilder.template = legs.length ? (_ohDetectTemplate(legs) || 'custom') : (OH_STRATS[spec.template] ? spec.template : _ohBuilder.template);
+    const page = document.getElementById('optionsPage');
+    if (page && page.classList.contains('active')) ohSetTab('builder');
+    else if (typeof navigateTo === 'function') navigateTo('options');
+    if (missed) toast(missed === 1 ? 'רגל אחת לא נמצאה בשרשרת הנוכחית ולא נוספה. בדוק את המימושים בבונה.' : `${missed} רגליים לא נמצאו בשרשרת הנוכחית ולא נוספו. בדוק את המימושים בבונה.`);
+}
+if (typeof window !== 'undefined') window.ohLoadAgentStrategy = ohLoadAgentStrategy;
+
 function ohOpenBuilder(symbol, tpl) {
     _ohHideSugg('builder'); _ohHideSugg('scan');
     _ohBuilder.symbol = String(symbol || '').toUpperCase();

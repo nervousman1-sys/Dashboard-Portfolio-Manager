@@ -449,9 +449,25 @@ async function handleRegister() {
 
 // ========== AUTH SUCCESS ==========
 
+// AI-agent connect: agent-connect.html sent a signed-out user here to log in first. Once signed in,
+// go straight back to that consent screen (fresh requests only — they expire server-side after 15 min).
+function _agentConnectResume() {
+    try {
+        const raw = localStorage.getItem('fx_agent_connect_req');
+        if (!raw) return false;
+        localStorage.removeItem('fx_agent_connect_req');
+        const o = JSON.parse(raw);
+        const id = String((o && o.req) || '');
+        if (!/^[A-Za-z0-9_-]{16,64}$/.test(id) || !(Date.now() - Number(o.ts) < 15 * 60 * 1000)) return false;
+        location.replace('/agent-connect.html?req=' + encodeURIComponent(id));
+        return true;
+    } catch (e) { return false; }
+}
+
 function onAuthSuccess() {
     // Mark booted so onAuthStateChange(SIGNED_IN) doesn't double-call init()
     window._dashboardBooted = true;
+    if (_agentConnectResume()) return;   // leaving for the consent screen — don't boot the dashboard
     // Security: clear any stale data from a previous user session before loading new data
     clearAllAppData();
     document.getElementById('authOverlay').classList.add('hidden');
@@ -487,6 +503,8 @@ function clearAllAppData() {
 
     // Reset transactions probe so it re-checks on next login
     if (typeof _supaTransactionsProbed !== 'undefined') _supaTransactionsProbed = false;
+    // AI-agent inbox cache / realtime channel belong to the previous user
+    if (typeof _agReset === 'function') _agReset();
 
     // 3. Destroy all Chart.js instances
     if (typeof charts !== 'undefined') {

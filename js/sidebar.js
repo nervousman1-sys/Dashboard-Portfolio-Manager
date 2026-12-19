@@ -78,6 +78,7 @@ function navigateTo(section) {
     if (section !== 'correlation') { const _cp = document.getElementById('correlationPage'); if (_cp && _cp.classList.contains('active') && typeof closeCorrelationPage === 'function') closeCorrelationPage(); }
     if (section !== 'tradingagent') { const _ta = document.getElementById('tradingAgentPage'); if (_ta && _ta.classList.contains('active') && typeof closeTradingAgentPage === 'function') closeTradingAgentPage(); }
     if (section !== 'options') { const _op = document.getElementById('optionsPage'); if (_op && _op.classList.contains('active') && typeof closeOptionsPage === 'function') closeOptionsPage(); }
+    if (section !== 'agent') { const _ag = document.getElementById('agentPage'); if (_ag && _ag.classList.contains('active') && typeof closeAgentPage === 'function') closeAgentPage(); }
 
     // Determine if we need to close overlay pages first
     const macroPage = document.getElementById('macroPage');
@@ -279,6 +280,17 @@ function navigateTo(section) {
             if (typeof openOptionsPage === 'function') openOptionsPage();
             break;
 
+        case 'agent':
+            // Open the AI Agent hub (inbox + connection)
+            if (macroIsActive && typeof closeMacroPage === 'function') closeMacroPage();
+            if (riskIsActive && typeof closeRiskAnalysis === 'function') closeRiskAnalysis();
+            closeBulkIfOpen();
+            closeDnIfOpen();
+            closeTechIfOpen();
+            closeRepIfOpen();
+            if (typeof openAgentPage === 'function') openAgentPage();
+            break;
+
         default:
             break;
     }
@@ -291,7 +303,8 @@ function navigateTo(section) {
         if (typeof clearURLState === 'function') clearURLState({ replace: _fromDrawer });
     } else if (typeof updateURLState === 'function') {
         // Pages with their own sub-state (the options hub's tab/symbol) name it in the same entry.
-        const params = section === 'options' && typeof _ohUrlParams === 'function' ? _ohUrlParams() : { view: section };
+        const params = section === 'options' && typeof _ohUrlParams === 'function' ? _ohUrlParams()
+            : section === 'agent' && typeof _agUrlParams === 'function' ? _agUrlParams() : { view: section };
         updateURLState(params, { replace: _fromDrawer });
     }
 

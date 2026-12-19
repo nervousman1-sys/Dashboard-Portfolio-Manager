@@ -214,7 +214,8 @@ async function checkStockAlerts() {
 function _saRefreshBell() {
     const unseen = _saAlerts.filter(a => a.triggered_at && !_saSeenTriggered.has(a.id));
     const dot = document.getElementById('bellDot');
-    if (dot) dot.style.display = unseen.length ? 'block' : 'none';
+    // Also lit by new AI-agent items (js/agent-hub.js keeps window._agUnseen).
+    if (dot) dot.style.display = (unseen.length || (window._agUnseen || 0) > 0) ? 'block' : 'none';
 }
 
 // ── Bell panel: triggered + pending alerts ──
@@ -244,6 +245,11 @@ function openAlertsPanel() {
     const linkBtn = (a) => a.kind === 'earnings'
         ? `<button class="wl-report" onclick="if(typeof openReportForTicker==='function'){openReportForTicker('${_saEsc(a.symbol)}'); closeAlertsPanel();}">📊 דוח</button>`
         : `<button class="wl-report" onclick="if(typeof openTechnicalForTicker==='function'){openTechnicalForTicker('${_saEsc(a.symbol)}'); closeAlertsPanel();}">📈 טכני</button>`;
+    // New AI-agent items → one row that opens the agent inbox.
+    const agN = (typeof _agSummary !== 'undefined' && _agSummary) ? _agSummary.newCount : 0;
+    const agentRow = agN ? `<div class="wl-group-head">סוכן AI</div>
+        <div class="sa-alert-row sa-agent-row"><div class="wl-id"><span class="wl-tk">AI</span><span class="wl-co">${agN === 1 ? 'פריט חדש אחד מהסוכן שלך מחכה לאישור' : agN + ' פריטים חדשים מהסוכן שלך מחכים לאישור'}</span></div>
+        <button class="wl-report" onclick="closeAlertsPanel(); if (typeof navigateTo === 'function') navigateTo('agent');">לתיבת הסוכן</button></div>` : '';
     const row = (a, done) => `<div class="sa-alert-row ${done ? 'sa-done' : ''}">
         <button class="wl-star sa-del" onclick="_saDelete(${a.id})" title="מחק התראה">✕</button>
         <div class="wl-id"><span class="wl-tk">${_saEsc(String(a.symbol).replace(/\.TA$/, ''))}</span><span class="wl-co">${_saEsc(kindTxt(a))}</span></div>
@@ -253,15 +259,17 @@ function openAlertsPanel() {
     ov.innerHTML = `<div class="wl-box sa-box" dir="rtl">
         <div class="wl-head"><span class="wl-title">🔔 ההתראות שלי</span><button class="wl-close" onclick="closeAlertsPanel()">✕</button></div>
         <div class="wl-list">
+            ${agentRow}
             ${triggered.length ? `<div class="wl-group-head">✓ התקבלו</div>${triggered.map(a => row(a, true)).join('')}` : ''}
             ${pending.length ? `<div class="wl-group-head">⏳ ממתינות</div>${pending.map(a => row(a, false)).join('')}` : ''}
-            ${(!triggered.length && !pending.length) ? '<div class="wl-empty">אין התראות עדיין. קבע התראת מחיר/אינדיקטור מעמוד הניתוח הטכני (🔔 ליד כל מניה), או התראת דוח מ"דוחות קרובים".</div>' : ''}
+            ${(!triggered.length && !pending.length && !agN) ? '<div class="wl-empty">אין התראות עדיין. קבע התראת מחיר/אינדיקטור מעמוד הניתוח הטכני (🔔 ליד כל מניה), או התראת דוח מ"דוחות קרובים".</div>' : ''}
         </div>
     </div>`;
     ov.classList.add('active');
     if (typeof syncBodyScrollLock === 'function') syncBodyScrollLock();
     // Opening the panel marks triggered alerts as seen → clears the bell dot.
     _saAlerts.forEach(a => { if (a.triggered_at) _saSeenTriggered.add(a.id); });
+    if (typeof agMarkSeen === 'function') agMarkSeen();
     _saRefreshBell();
 }
 function closeAlertsPanel() { const ov = document.getElementById('saPanelOverlay'); if (ov) { ov.classList.remove('active'); ov.innerHTML = ''; } if (typeof syncBodyScrollLock === 'function') syncBodyScrollLock(); }

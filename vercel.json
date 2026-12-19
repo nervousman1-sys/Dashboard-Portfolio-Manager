@@ -8,6 +8,30 @@
   },
   "rewrites": [
     {
+      "source": "/api/agent/:path*",
+      "destination": "https://jdebxhxaiwbtgweruznd.supabase.co/functions/v1/agent-api/:path*"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "https://jdebxhxaiwbtgweruznd.supabase.co/functions/v1/agent-api/.well-known/oauth-protected-resource"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/:path*",
+      "destination": "https://jdebxhxaiwbtgweruznd.supabase.co/functions/v1/agent-api/.well-known/oauth-protected-resource/:path*"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server",
+      "destination": "https://jdebxhxaiwbtgweruznd.supabase.co/functions/v1/agent-api/.well-known/oauth-authorization-server"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server/:path*",
+      "destination": "https://jdebxhxaiwbtgweruznd.supabase.co/functions/v1/agent-api/.well-known/oauth-authorization-server/:path*"
+    },
+    {
+      "source": "/.well-known/openid-configuration",
+      "destination": "https://jdebxhxaiwbtgweruznd.supabase.co/functions/v1/agent-api/.well-known/openid-configuration"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

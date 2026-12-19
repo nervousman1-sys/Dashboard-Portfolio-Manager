@@ -35,6 +35,7 @@
     <link rel="stylesheet" href="css/press-alerts.css?v=1.0">
     <link rel="stylesheet" href="css/stress-test.css?v=5.0">
     <link rel="stylesheet" href="css/options.css?v=2">
+    <link rel="stylesheet" href="css/agent-hub.css?v=1">
     <!-- Apply the saved theme BEFORE first paint (no flash) -->
     <script>
         try { if (localStorage.getItem('ui_theme') === 'day') document.documentElement.classList.add('day-mode'); } catch (e) { }
@@ -248,6 +249,18 @@
                         </svg>
                     </span>
                     <span class="sidebar-label">אופציות ואסטרטגיות</span>
+                </a>
+                <!-- AI Agent hub: the user's own agent (Claude / Claude Duet / MCP) — inbox + connection -->
+                <a class="sidebar-item" data-nav="agent" onclick="navigateTo('agent')">
+                    <span class="sidebar-item-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+                            <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
+                        </svg>
+                    </span>
+                    <span class="sidebar-label">סוכן AI</span>
+                    <span class="ag-nav-badge" id="agNavBadge" hidden></span>
                 </a>
 
                 <a class="sidebar-item" data-nav="scanneragent" onclick="navigateTo('scanneragent')">
@@ -497,6 +510,7 @@
             <div class="riskmodel-page" id="correlationPage"></div>
             <div class="riskmodel-page" id="tradingAgentPage"></div>
             <div class="riskmodel-page" id="optionsPage"></div>
+            <div class="riskmodel-page" id="agentPage"></div>
 
             <!-- ═══ 6-Card Summary ═══ -->
             <div class="summary-bar" id="summaryBar"></div>
@@ -762,6 +776,7 @@
     <script defer src="js/trading-agent.js?v=25"></script>
     <script defer src="js/options-math.js?v=1"></script>
     <script defer src="js/options-hub.js?v=2"></script>
+    <script defer src="js/agent-hub.js?v=1"></script>
     <script defer src="js/stock-alerts.js?v=4"></script>
     <script defer src="js/sidebar.js?v=484"></script>
     <script defer src="js/auth.js?v=485"></script>

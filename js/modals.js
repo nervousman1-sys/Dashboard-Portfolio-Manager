@@ -100,6 +100,11 @@ function switchModalTab(tabName) {
         if (typeof _prMount === 'function') _prMount(client.id);
     }
 
+    // AI-agent insights on THIS portfolio's holdings + the user's own notes.
+    if (tabName === 'insights') {
+        if (typeof agPortfolioMount === 'function') agPortfolioMount(client.id);
+    }
+
     // Options strategies linked to THIS portfolio — fresh every time the tab opens.
     if (tabName === 'options') {
         if (typeof ohPortfolioMount === 'function') ohPortfolioMount(client.id);
@@ -232,6 +237,7 @@ function _buildHoldingsTable(client) {
                         <span class="asset-type-badge ${(typeof isFundLike === 'function' && isFundLike(h)) ? 'fund' : h.type}" style="font-size:10px;width:fit-content">${(typeof assetTypeLabel === 'function') ? assetTypeLabel(h) : h.typeLabel}</span>
                         ${_recChip}
                         ${_orderChip}
+                        ${typeof agHoldingChip === 'function' ? agHoldingChip(client.id, h.ticker) : ''}
                     </span>
                 </div>
             </td>
@@ -468,6 +474,7 @@ async function openModal(clientId) {
                         <span class="asset-type-badge ${(typeof isFundLike === 'function' && isFundLike(h)) ? 'fund' : h.type}" style="font-size:10px;width:fit-content">${(typeof assetTypeLabel === 'function') ? assetTypeLabel(h) : h.typeLabel}</span>
                         ${_recChip}
                         ${_orderChip}
+                        ${typeof agHoldingChip === 'function' ? agHoldingChip(client.id, h.ticker) : ''}
                     </span>
                 </div>
             </td>
@@ -556,6 +563,7 @@ async function openModal(clientId) {
             <button class="modal-tab" data-tab="cmlsml" onclick="switchModalTab('cmlsml')">CML / SML</button>
             <button class="modal-tab" data-tab="holdings" onclick="switchModalTab('holdings')">נכסים</button>
             <button class="modal-tab" data-tab="options" onclick="switchModalTab('options')">אופציות</button>
+            <button class="modal-tab" data-tab="insights" onclick="switchModalTab('insights')">תובנות</button>
             <button class="modal-tab" data-tab="sectors" onclick="switchModalTab('sectors')">נתוני תיק</button>
             <button class="modal-tab" data-tab="correlation" onclick="switchModalTab('correlation')">קורלציה</button>
             <button class="modal-tab" data-tab="pressreleases" onclick="switchModalTab('pressreleases')">הוצאות לעיתונות</button>
@@ -795,6 +803,8 @@ async function openModal(clientId) {
             </div>
             <!-- Tab: Options — paper strategies linked to this portfolio (js/options-hub.js ohPortfolioMount) -->
             <div class="modal-tab-content" id="tab-options"></div>
+            <!-- Tab: Insights — AI-agent insights on this portfolio's holdings + the user's own notes (js/agent-hub.js) -->
+            <div class="modal-tab-content" id="tab-insights"></div>
             <!-- Tab: Portfolio Data (sectors + correlation matrix) -->
             <div class="modal-tab-content" id="tab-sectors">
                 <div class="sectors-layout">

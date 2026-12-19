@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#0f1420">
+    <title>Finextium — חיבור סוכן AI</title>
+    <link rel="icon" href="icons/icon-192.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <!--
+        OAuth consent for a user's own AI agent (Claude / Claude Duet custom connector, or any MCP client).
+        Reached from /api/agent/oauth/authorize?… → here with ?req=<id>. The user approves (optionally with
+        fewer permissions) or cancels; the code goes back to the client's REGISTERED redirect URI only
+        (checked server-side when the request was created). Nothing here can trade or touch holdings.
+    -->
+    <style>
+        :root { --bg: #0f1420; --panel: #161d2e; --line: rgba(255,255,255,0.09); --text: #eef2f8; --soft: #aab4c6; --mute: #7d889c;
+                --cyan: #00e5ff; --agent: #8f9bff; --ok: #10b981; --warn: #fbbf24; --bad: #f87171; }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+        body { font-family: Assistant, Heebo, system-ui, -apple-system, "Segoe UI", sans-serif; display: grid; place-items: center;
+               min-height: 100vh; padding: 28px 16px calc(28px + env(safe-area-inset-bottom)); }
+        main { width: 100%; max-width: 460px; }
+        .brand { display: flex; justify-content: center; margin-bottom: 18px; }
+        .brand img { height: 46px; width: auto; }
+        .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 26px 24px 22px; }
+        /* The two parties and the link between them — the one visual moment on this page. */
+        .pair { display: flex; align-items: center; justify-content: center; gap: 0; margin: 2px 0 18px; }
+        .mark { width: 52px; height: 52px; border-radius: 15px; display: grid; place-items: center; font-weight: 800; font-size: 22px; flex: none; }
+        .mark-client { background: rgba(143,155,255,0.14); color: var(--agent); border: 1px solid rgba(143,155,255,0.4); }
+        .mark-fx { background: rgba(0,229,255,0.10); border: 1px solid rgba(0,229,255,0.35); }
+        .mark-fx img { width: 30px; height: 30px; object-fit: contain; }
+        .link { width: 74px; height: 2px; background-image: linear-gradient(90deg, var(--agent) 50%, transparent 0); background-size: 8px 2px; opacity: .8; }
+        h1 { font-size: 20px; line-height: 1.45; margin: 0 0 6px; text-align: center; font-weight: 800; }
+        h1 bdi { color: var(--agent); }
+        .sub { text-align: center; color: var(--soft); font-size: 13.5px; line-height: 1.6; margin: 0 0 18px; }
+        .sub bdi { color: var(--text); }
+        .unverified { margin: -8px 0 16px; padding: 9px 12px; border-radius: 10px; background: rgba(251,191,36,0.07); border: 1px solid rgba(251,191,36,0.25); color: #fde68a; font-size: 12.5px; line-height: 1.6; text-align: center; }
+        .unverified bdi { color: #fff3c4; }
+        fieldset { border: 0; padding: 0; margin: 0 0 16px; }
+        legend { font-size: 13px; font-weight: 700; color: var(--soft); margin-bottom: 8px; padding: 0; }
+        .scope { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border-radius: 12px; border: 1px solid var(--line); margin-bottom: 8px; cursor: pointer; }
+        .scope:has(input:checked) { border-color: rgba(143,155,255,0.45); background: rgba(143,155,255,0.06); }
+        .scope input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--agent); flex: none; }
+        .scope b { display: block; font-size: 14.5px; margin-bottom: 2px; }
+        .scope span { display: block; font-size: 12.8px; color: var(--soft); line-height: 1.55; }
+        .guard { display: flex; gap: 10px; padding: 11px 12px; border-radius: 12px; background: rgba(16,185,129,0.07); border: 1px solid rgba(16,185,129,0.25);
+                 font-size: 12.8px; line-height: 1.6; color: #cdeee1; margin-bottom: 18px; }
+        .guard svg { flex: none; margin-top: 2px; }
+        .actions { display: flex; gap: 10px; }
+        button { font: inherit; cursor: pointer; border-radius: 11px; height: 44px; padding: 0 16px; font-size: 15px; font-weight: 800; }
+        .primary { flex: 1; background: var(--agent); color: #0d1030; border: 0; }
+        .primary:hover { filter: brightness(1.08); }
+        .ghost { background: transparent; color: var(--text); border: 1px solid rgba(255,255,255,0.18); }
+        .ghost:hover { background: rgba(255,255,255,0.05); }
+        button:disabled { opacity: .55; cursor: default; filter: none; }
+        button:focus-visible, .scope:focus-within { outline: 2px solid var(--cyan); outline-offset: 2px; }
+        .who { margin-top: 14px; text-align: center; font-size: 12.5px; color: var(--mute); }
+        .who bdi { color: var(--soft); }
+        .msg { text-align: center; padding: 8px 0 4px; }
+        .msg h1 { margin-bottom: 8px; }
+        .msg p { color: var(--soft); font-size: 14px; line-height: 1.7; margin: 0 0 18px; }
+        .msg .actions { justify-content: center; }
+        .msg .primary { flex: 0 1 auto; min-width: 180px; }
+        .err { color: var(--bad); font-size: 13px; text-align: center; margin: 10px 0 0; min-height: 1em; }
+        .spin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid rgba(143,155,255,0.25); border-top-color: var(--agent); margin: 22px auto; animation: r .8s linear infinite; }
+        @keyframes r { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
+        .foot { text-align: center; margin-top: 16px; font-size: 12px; color: var(--mute); }
+        .foot a { color: var(--soft); }
+    </style>
+</head>
+<body>
+<main>
+    <div class="brand"><img src="icons/logo-dark.png?v=3" alt="Finextium" width="135" height="46"></div>
+    <div class="card" id="card" aria-live="polite"><div class="spin" role="status" aria-label="טוען"></div></div>
+    <p class="foot">אפשר לנתק את הסוכן בכל רגע: Finextium ← סוכן AI ← חיבור</p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script>
+(function () {
+    'use strict';
+    var SUPABASE_URL = 'https://jdebxhxaiwbtgweruznd.supabase.co';
+    // Public anon key (same one index.html ships) — every call below is still checked by auth.uid() in Postgres.
+    var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkZWJ4aHhhaXdidGd3ZXJ1em5kIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMyMTU2NjEsImV4cCI6MjA4ODc5MTY2MX0.4TPj2h_ftWi-2fIGM1y6vrcwzk3_vheBmbat3PrgjQc';
+    var ISSUER = 'https://www.finextium.com';
+    var RESUME_KEY = 'fx_agent_connect_req';
+    var SCOPES = [
+        { k: 'read', t: 'קריאת התיקים שלך', d: 'תיקים, אחזקות, חשיפה סקטוריאלית, מדדי סיכון, אופציות בתיק הנייר ומצב המאקרו (כולל הסתברויות ריבית FedWatch).' },
+        { k: 'write', t: 'הוספת תובנות והמלצות', d: 'תובנות על פוזיציות, רעיונות למניות ואסטרטגיות אופציות. כל פריט מסומן "AI Agent" ומחכה לאישור שלך.' },
+        { k: 'news', t: 'חדשות ועדכונים', d: 'קריאת ההתראות שהפלטפורמה אספה, ופרסום עדכוני שוק רלוונטיים לפיד העדכונים שלך.' }
+    ];
+
+    var card = document.getElementById('card');
+    var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+    var reqId = new URLSearchParams(location.search).get('req') || '';
+    var sb = null;
+
+    function message(title, text, btn) {
+        card.innerHTML = '<div class="msg"><h1>' + esc(title) + '</h1><p>' + esc(text) + '</p>' +
+            (btn ? '<div class="actions"><button class="primary" id="msgBtn">' + esc(btn.label) + '</button></div>' : '') + '</div>';
+        if (btn) document.getElementById('msgBtn').addEventListener('click', btn.onClick);
+    }
+    function home() { location.href = '/'; }
+
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(reqId)) {
+        message('הקישור לא שלם', 'פתח את החיבור מחדש מתוך Claude (הגדרות ← Connectors) כדי לקבל קישור אישור חדש.', { label: 'מעבר ל-Finextium', onClick: home });
+        return;
+    }
+    try {
+        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+            auth: { flowType: 'implicit', detectSessionInUrl: false, persistSession: true, autoRefreshToken: true }
+        });
+    } catch (e) { sb = null; }
+    if (!sb) { message('לא ניתן לטעון את הדף', 'בדוק את החיבור לאינטרנט ורענן את הדף.', { label: 'רענון', onClick: function () { location.reload(); } }); return; }
+
+    function signedOut() {
+        message('צריך להתחבר קודם', 'כדי לאשר את החיבור, התחבר לחשבון Finextium שלך. אחרי ההתחברות תחזור לכאן אוטומטית.', {
+            label: 'התחברות ל-Finextium',
+            onClick: function () {
+                try { localStorage.setItem(RESUME_KEY, JSON.stringify({ req: reqId, ts: Date.now() })); } catch (e) { /* private mode */ }
+                location.href = '/';
+            }
+        });
+    }
+
+    function back(redirectUri, params) {
+        var u;
+        try { u = new URL(redirectUri); } catch (e) { message('כתובת חזרה לא תקינה', 'החיבור נעצר. הסר את המחבר ב-Claude והוסף אותו מחדש.', null); return; }
+        Object.keys(params).forEach(function (k) { if (params[k] != null) u.searchParams.set(k, params[k]); });
+        u.searchParams.set('iss', ISSUER);
+        location.replace(u.toString());
+    }
+
+    function rpcError(e) {
+        var m = String((e && e.message) || '');
+        if (/request_expired/.test(m)) return 'הבקשה פגה או כבר טופלה. חזור ל-Claude והתחל את החיבור מחדש.';
+        if (/no_scopes/.test(m)) return 'בחר לפחות הרשאה אחת.';
+        if (/not_authenticated|JWT/i.test(m)) return 'פג תוקף ההתחברות. רענן את הדף והתחבר מחדש.';
+        return 'הפעולה לא הושלמה. נסה שוב בעוד רגע.';
+    }
+
+    function render(info, email) {
+        var requested = (info.scopes && info.scopes.length ? info.scopes : ['read', 'write', 'news']);
+        var name = info.client_name || 'סוכן AI';
+        var initial = (name.trim()[0] || 'A').toUpperCase();
+        card.innerHTML =
+            '<div class="pair" aria-hidden="true"><div class="mark mark-client">' + esc(initial) + '</div><div class="link"></div>' +
+            '<div class="mark mark-fx"><img src="icons/icon-192.png" alt=""></div></div>' +
+            '<h1><bdi>' + esc(name) + '</bdi> מבקש להתחבר לחשבון Finextium שלך</h1>' +
+            '<p class="sub">אחרי האישור תחזור אל <bdi dir="ltr">' + esc(info.redirect_host || '') + '</bdi></p>' +
+            (info.client_kind === 'dcr' ? '<p class="unverified">השם "' + esc(name) + '" נמסר על ידי האפליקציה עצמה. אשר רק אם התחלת את החיבור הזה בעצמך ואתה מכיר את הכתובת <bdi dir="ltr">' + esc(info.redirect_host || '') + '</bdi>.</p>' : '') +
+            '<fieldset><legend>מה הסוכן יוכל לעשות</legend>' +
+            SCOPES.filter(function (s) { return requested.indexOf(s.k) >= 0; }).map(function (s) {
+                return '<label class="scope"><input type="checkbox" name="scope" value="' + s.k + '" checked><div><b>' + esc(s.t) + '</b><span>' + esc(s.d) + '</span></div></label>';
+            }).join('') + '</fieldset>' +
+            '<div class="guard"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>' +
+            '<div>הסוכן <b>לא יכול</b> לבצע עסקאות, לשלוח פקודות לברוקר או לשנות אחזקות ויתרות. הוא מוסיף רק תובנות, המלצות ועדכונים שמסומנים כתוכן של AI.</div></div>' +
+            '<div class="actions"><button class="primary" id="ok">אישור החיבור</button><button class="ghost" id="no">ביטול</button></div>' +
+            '<p class="err" id="err" role="alert"></p>' +
+            '<p class="who">מחובר כ-<bdi dir="ltr">' + esc(email || '') + '</bdi> · <a href="#" id="sw" style="color:inherit">החלפת משתמש</a></p>';
+
+        var ok = document.getElementById('ok'), no = document.getElementById('no'), err = document.getElementById('err');
+        var busy = function (b) { ok.disabled = b; no.disabled = b; };
+        ok.addEventListener('click', function () {
+            var picked = Array.prototype.slice.call(card.querySelectorAll('input[name=scope]:checked')).map(function (i) { return i.value; });
+            if (!picked.length) { err.textContent = 'בחר לפחות הרשאה אחת.'; return; }
+            err.textContent = ''; busy(true); ok.textContent = 'מאשר…';
+            sb.rpc('agent_oauth_request_approve', { p_id: reqId, p_scopes: picked }).then(function (res) {
+                if (res.error || !res.data || !res.data.code) { busy(false); ok.textContent = 'אישור החיבור'; err.textContent = rpcError(res.error); return; }
+                card.innerHTML = '<div class="msg"><h1>החיבור אושר</h1><p>חוזר אל ' + esc(name) + '…</p></div>';
+                back(res.data.redirect_uri, { code: res.data.code, state: res.data.state });
+            }, function () { busy(false); ok.textContent = 'אישור החיבור'; err.textContent = 'אין חיבור לשרת. נסה שוב.'; });
+        });
+        no.addEventListener('click', function () {
+            busy(true);
+            sb.rpc('agent_oauth_request_deny', { p_id: reqId }).then(function (res) {
+                if (res.error || !res.data) { message('החיבור בוטל', 'לא ניתנה גישה. אפשר לסגור את החלון.', { label: 'מעבר ל-Finextium', onClick: home }); return; }
+                back(res.data.redirect_uri, { error: 'access_denied', error_description: 'The user declined', state: res.data.state });
+            }, function () { message('החיבור בוטל', 'לא ניתנה גישה. אפשר לסגור את החלון.', { label: 'מעבר ל-Finextium', onClick: home }); });
+        });
+        document.getElementById('sw').addEventListener('click', function (e) {
+            e.preventDefault();
+            sb.auth.signOut({ scope: 'local' }).finally(signedOut);
+        });
+    }
+
+    sb.auth.getSession().then(function (r) {
+        var session = r && r.data && r.data.session;
+        if (!session) { signedOut(); return; }
+        return sb.rpc('agent_oauth_request_get', { p_id: reqId }).then(function (res) {
+            if (res.error) {
+                if (/JWT|not_authenticated/i.test(res.error.message || '')) { signedOut(); return; }
+                message('לא ניתן לטעון את הבקשה', 'נסה לרענן את הדף בעוד רגע.', { label: 'רענון', onClick: function () { location.reload(); } });
+                return;
+            }
+            var info = res.data;
+            if (!info) { message('הבקשה לא נמצאה', 'ייתכן שהקישור ישן. חזור ל-Claude והתחל את החיבור מחדש.', { label: 'מעבר ל-Finextium', onClick: home }); return; }
+            if (info.status === 'used') { message('החיבור כבר אושר', 'אפשר לחזור ל-Claude ולהתחיל לעבוד. החיבורים מנוהלים בעמוד "סוכן AI".', { label: 'מעבר ל-Finextium', onClick: home }); return; }
+            if (info.status === 'denied') { message('הבקשה בוטלה', 'כדי להתחבר בכל זאת, התחל את החיבור מחדש מתוך Claude.', { label: 'מעבר ל-Finextium', onClick: home }); return; }
+            if (info.expired) { message('הבקשה פגה', 'עברו יותר מ-15 דקות. חזור ל-Claude ולחץ שוב על "Connect".', { label: 'מעבר ל-Finextium', onClick: home }); return; }
+            render(info, session.user && session.user.email);
+        });
+    }).catch(function () {
+        message('אין חיבור לשרת', 'בדוק את החיבור לאינטרנט ונסה שוב.', { label: 'נסה שוב', onClick: function () { location.reload(); } });
+    });
+})();
+</script>
+</body>
+</html>

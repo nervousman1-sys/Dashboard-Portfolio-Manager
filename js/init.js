@@ -916,6 +916,7 @@ const _VIEW_PAGES = [
     { view: 'correlation', id: 'correlationPage', open: () => typeof openCorrelationPage === 'function' && openCorrelationPage(), close: () => typeof closeCorrelationPage === 'function' && closeCorrelationPage() },
     { view: 'tradingagent', id: 'tradingAgentPage', open: () => typeof openTradingAgentPage === 'function' && openTradingAgentPage(), close: () => typeof closeTradingAgentPage === 'function' && closeTradingAgentPage() },
     { view: 'options', id: 'optionsPage', open: () => typeof openOptionsPage === 'function' && openOptionsPage(), close: () => typeof closeOptionsPage === 'function' && closeOptionsPage() },
+    { view: 'agent', id: 'agentPage', open: () => typeof openAgentPage === 'function' && openAgentPage(), close: () => typeof closeAgentPage === 'function' && closeAgentPage() },
 ];
 const _isPageOpen = (id) => !!document.getElementById(id)?.classList.contains('active');
 
@@ -1013,6 +1014,10 @@ function syncViewToURL() {
         // Options hub: Back/Forward between its tabs (scanner / strategies / builder / book).
         if (view === 'options' && _isPageOpen('optionsPage') && typeof _ohSyncToURL === 'function') {
             _ohSyncToURL();
+        }
+        // AI Agent hub: Back/Forward between the inbox and the connect tab.
+        if (view === 'agent' && _isPageOpen('agentPage') && typeof _agSyncToURL === 'function') {
+            _agSyncToURL();
         }
     } catch (e) {
         console.warn('[Nav] syncViewToURL failed:', e.message);

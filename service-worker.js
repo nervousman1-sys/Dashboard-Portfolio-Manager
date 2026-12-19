@@ -1,6 +1,6 @@
 // ========== SERVICE WORKER - Stale-While-Revalidate Cache Strategy ==========
 
-const CACHE_NAME = 'portfolio-dashboard-v486';
+const CACHE_NAME = 'portfolio-dashboard-v487';
 
 // Static assets to cache on install
 const STATIC_ASSETS = [
@@ -103,7 +103,11 @@ const NETWORK_FIRST_FILES = [
     'stock-alerts.js',
     'sidebar.js',
     'lhe-view.js',
-    'press-alerts.js'
+    'press-alerts.js',
+    'options-hub.js',
+    'agent-hub.js',
+    'agent-hub.css',
+    'agent-connect.html'   // OAuth consent for the user's AI agent: never serve a stale copy
 ];
 
 // Check if a URL matches a network-first file

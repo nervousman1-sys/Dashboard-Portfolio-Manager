@@ -1,3 +1,6 @@
 # The native app shell is built separately (GitHub Actions) — never part of the website deploy.
 mobile-app/
 .github/
+
+# Database migrations + edge-function source: deployed to Supabase, not served by the website.
+supabase/
