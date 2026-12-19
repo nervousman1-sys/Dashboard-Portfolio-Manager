@@ -72,8 +72,10 @@
     };
 
     // ── Report printing / "save as PDF" → native print sheet ───────────────────────────────────
+    // Returns the native call's promise (settles once the print sheet is up), so a caller such as the
+    // report "ייצוא PDF" button (js/report-print.js) knows when to leave its busy state.
     window.print = function () {
-        native('AppPrint', 'print', { name: (document.title || 'Finextium').replace(/[\\/:*?"<>|]/g, ' ') })
+        return native('AppPrint', 'print',{ name: (document.title || 'Finextium').replace(/[\\/:*?"<>|]/g, ' ') })
             .catch(() => toast('הדפסה אינה זמינה במכשיר זה'));
     };
 

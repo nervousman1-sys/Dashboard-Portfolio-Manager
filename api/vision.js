@@ -806,7 +806,8 @@ module.exports = async (req, res) => {
             }
             const symbol = String(d.symbol || '').trim().toUpperCase();
             if (!symbol) { res.status(400).json({ error: 'symbol required' }); return; }
-            const memoKey = `swot:${symbol}`;
+            // asOf + v: a newer report (or a newer prompt/context shape) never gets an older analysis.
+            const memoKey = `swot:${symbol}:${String(d.asOf || '').slice(0, 10)}:${String(d.v || '').slice(0, 4)}`;
             if (_memo.has(memoKey)) {
                 res.setHeader('Cache-Control', 's-maxage=86400, stale-while-revalidate=604800');
                 res.status(200).json({ ..._memo.get(memoKey), cached: true });

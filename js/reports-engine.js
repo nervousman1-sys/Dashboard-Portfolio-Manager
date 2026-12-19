@@ -33,6 +33,75 @@
         return _sanity;
     }
 
+    // ── Period comparisons ──
+    // Every comparison is matched BY DATE (lib/report-sanity.js): the year-ago quarter ends 365 ± 20
+    // days earlier, the previous quarter 91 ± 20 days earlier. Never "the row 4 positions down" — a
+    // missing quarter used to shift every comparison onto the wrong period.
+    const findYearAgo = (quarters, q) => (S() ? S().findYearAgo(quarters, q) : null);
+    const findPrevQuarter = (quarters, q) => (S() ? S().findPrevQuarter(quarters, q) : null);
+    // Metrics compared in % (flows) and in percentage points (margins).
+    const PCT_METRICS = ['revenue', 'grossProfit', 'operatingIncome', 'ebitda', 'netIncome', 'eps', 'operatingCashFlow', 'fcf'];
+    const PP_METRICS = ['grossMargin', 'operatingMargin', 'ebitdaMargin', 'netMargin', 'fcfMargin'];
+    // How the comparison table expresses the change of each line:
+    //   pct  — % change, green up / red down        pp   — percentage points, green/red
+    //   pctN — % change, neutral colour (balance-sheet stocks: more debt or more cash isn't
+    //          simply good or bad)                    diff — money difference, neutral
+    //   abs  — ratio difference, neutral
+    const CHANGE_TYPE = {
+        revenue: 'pct', grossProfit: 'pct', operatingIncome: 'pct', ebitda: 'pct', netIncome: 'pct', eps: 'pct',
+        operatingCashFlow: 'pct', fcf: 'pct',
+        grossMargin: 'pp', operatingMargin: 'pp', ebitdaMargin: 'pp', netMargin: 'pp', fcfMargin: 'pp', roe: 'pp',
+        totalEquity: 'pctN', totalLiabilities: 'pctN', cash: 'pctN', cashAndShortTermInvestments: 'pctN',
+        longTermInvestments: 'pctN', financialDebt: 'pctN', leaseLiabilities: 'pctN', rpo: 'pctN',
+        netDebt: 'diff', workingCapital: 'diff', currentRatio: 'abs', debtToEquity: 'abs',
+    };
+    // The reported fields a metric is built from — for the "different source definitions" rule.
+    const METRIC_FIELDS = {
+        ebitda: ['ebitda', 'operatingIncome'], fcf: ['operatingCashFlow', 'capex'],
+        grossMargin: ['grossProfit', 'revenue'], operatingMargin: ['operatingIncome', 'revenue'],
+        ebitdaMargin: ['ebitda', 'operatingIncome', 'revenue'], netMargin: ['netIncome', 'revenue'],
+        fcfMargin: ['operatingCashFlow', 'capex', 'revenue'], roe: ['netIncome', 'totalEquity'],
+    };
+    const cap1 = (k) => k.charAt(0).toUpperCase() + k.slice(1);
+    // Source family of a field in a quarter: 'fmp' | 'yahoo' | 'sec' (from 'sec:ytd' etc.).
+    const famOf = (q, f) => { const s = q && q._src && q._src[f]; return s ? String(s).split(':')[0] : null; };
+    // report.mergeSkipped ['sec:operatingIncome', …] → { operatingIncome: Set('sec') }: sources whose
+    // definition of that field disagreed with the primary source when the report was merged.
+    function skipMapOf(list) {
+        const m = {};
+        for (const e of (list || [])) { const [fam, f] = String(e).split(':'); if (fam && f) (m[f] || (m[f] = new Set())).add(fam); }
+        return m;
+    }
+    function mixedSource(cur, base, key, skipMap) {
+        for (const f of (METRIC_FIELDS[key] || [key])) {
+            const a = famOf(cur, f), b = famOf(base, f);
+            if (a && b && a !== b && skipMap[f] && (skipMap[f].has(a) || skipMap[f].has(b))) return true;
+        }
+        return false;
+    }
+    // Change of one metric between a quarter and its comparison quarter.
+    // → { type, value, reason, raw } — reason: null | 'no_base' (no comparison quarter) | 'missing'
+    //   | 'mixed_source' | the pctChange reasons ('zero_base', 'neg_base', 'sign_flip', 'too_large').
+    function changeBetween(cur, base, key, skipMap) {
+        const type = CHANGE_TYPE[key] || 'pct';
+        if (!base) return { type, value: null, reason: 'no_base', raw: null };
+        const c = cur ? cur[key] : null, b = base[key];
+        if (!isNum(c) || !isNum(b)) return { type, value: null, reason: 'missing', raw: null };
+        if (mixedSource(cur, base, key, skipMap || {})) return { type, value: null, reason: 'mixed_source', raw: null };
+        if (type === 'pct' || type === 'pctN') {
+            if (!S()) return { type, value: pct(c, b), reason: null, raw: pct(c, b) };
+            const r = S().pctChange(c, b);
+            return { type, value: r.value, reason: r.comparable ? null : r.reason, raw: r.raw };
+        }
+        return { type, value: c - b, reason: null, raw: c - b };
+    }
+    // Calendar label of a quarter ('Q3 2026'), its fiscal label ('Q3 FY27' | null), and the label
+    // of the quarter expected one year / one quarter earlier (named even when it's missing).
+    function labelOf(q) { const L = S() ? S().quarterLabels(q) : null; return L ? L.cal : (q && q.date) || ''; }
+    function fiscalOf(q) { const L = S() ? S().quarterLabels(q) : null; return L ? L.fiscal : null; }
+    function yearAgoLabelOf(q) { return S() ? S().yearAgoLabel(q) : ''; }
+    function prevLabelOf(q) { return S() ? S().prevQuarterLabel(q) : ''; }
+
     // The debt figure leverage is judged on: FINANCIAL debt (loans, bonds, commercial paper)
     // when the source could separate it from lease liabilities, else the reported total.
     const debtOf = (q) => isNum(q.financialDebt) ? q.financialDebt : (isNum(q.totalDebt) ? q.totalDebt : null);
@@ -81,40 +150,39 @@
     }
 
     // Build the full enriched model from a normalized report (quarters newest-first).
+    // Up to 12 quarters: 4 shown quarters each need their year-ago quarter (8), and the
+    // year-over-year charts compare up to 8 quarters against theirs (12).
+    const MAX_QUARTERS = 12;
     function buildReport(report) {
-        const quarters = (report && Array.isArray(report.quarters)) ? report.quarters.slice(0, 8).map(fillDerived) : [];
-        const San = S();
+        const quarters = (report && Array.isArray(report.quarters)) ? report.quarters.slice(0, MAX_QUARTERS).map(fillDerived) : [];
+        const skipMap = skipMapOf(report && report.mergeSkipped);
         const sanity = [];   // non-comparable % changes on the LATEST quarter (the agent logs these)
-        const rows = quarters.map((q, i) => {
-            const m = quarterMetrics(q);
-            // Same quarter last year / previous quarter, matched BY DATE (365±20 / 91±25 days) —
-            // a missing quarter no longer shifts every comparison by one row.
-            const yi = San ? San.findYoyIndex(quarters, q.date) : (i + 4 < quarters.length ? i + 4 : -1);
-            const qi = San ? San.findQoqIndex(quarters, q.date) : (i + 1 < quarters.length ? i + 1 : -1);
-            const yoy = yi >= 0 ? quarters[yi] : null;
-            const qoq = qi >= 0 ? quarters[qi] : null;
-            const ym = yoy ? quarterMetrics(yoy) : null;
-            const out = { ...q, ...m, _yoyIdx: yi, _qoqIdx: qi };
-            // % changes through the guard: |Δ| > 300% or a sign flip → null + a `<key>NC` reason
-            // the view renders as "לא בר השוואה" (with a tooltip) instead of a misleading number.
-            const change = (key, curr, base) => {
-                if (!base) { out[key] = null; return; }
-                if (!San) { out[key] = pct(curr, base); return; }
-                const c = San.pctChange(curr, base);
-                out[key] = c.value;
-                if (!c.comparable && c.reason !== 'missing') {
-                    out[key + 'NC'] = c.reason;
-                    if (c.raw != null) out[key + 'NCRaw'] = c.raw;
-                    if (i === 0) sanity.push({ field: key, reason: c.reason, raw: c.raw, curr, base, date: q.date });
-                }
+        const enriched = quarters.map(q => ({ ...q, ...quarterMetrics(q) }));
+        const rows = enriched.map((r, i) => {
+            const y = findYearAgo(enriched, r);       // same quarter one year earlier (365 ± 20 days)
+            const p = findPrevQuarter(enriched, r);   // previous quarter (91 ± 20 days)
+            const out = {
+                ...r,
+                _yoyIdx: y ? enriched.indexOf(y) : -1, _qoqIdx: p ? enriched.indexOf(p) : -1,
+                _yoyDate: y ? y.date : null, _qoqDate: p ? p.date : null,
+                label: labelOf(r), fiscalLabel: fiscalOf(r),
+                yoyLabel: y ? labelOf(y) : yearAgoLabelOf(r), qoqLabel: p ? labelOf(p) : prevLabelOf(r),
             };
-            change('yoyRevenue', q.revenue, yoy && yoy.revenue);
-            change('yoyNetIncome', q.netIncome, yoy && yoy.netIncome);
-            change('yoyEps', q.eps, yoy && yoy.eps);
-            out.yoyGrossMargin = ym ? (isNum(m.grossMargin) && isNum(ym.grossMargin) ? m.grossMargin - ym.grossMargin : null) : null;
-            change('qoqRevenue', q.revenue, qoq && qoq.revenue);
-            change('qoqNetIncome', q.netIncome, qoq && qoq.netIncome);
-            change('qoqEps', q.eps, qoq && qoq.eps);
+            // `yoy<Key>` / `qoq<Key>` = the change (null when there is none); a guard rejection
+            // (> 300%, negative base, sign flip, different source definitions) also sets
+            // `<name>NC` = reason, which the view renders as "לא בר השוואה" with a tooltip.
+            for (const k of PCT_METRICS.concat(PP_METRICS)) {
+                for (const [pre, base] of [['yoy', y], ['qoq', p]]) {
+                    const ch = changeBetween(r, base, k, skipMap);
+                    const name = pre + cap1(k);
+                    out[name] = ch.value;
+                    if (ch.reason && ch.reason !== 'missing' && ch.reason !== 'no_base') {
+                        out[name + 'NC'] = ch.reason;
+                        if (ch.raw != null) out[name + 'NCRaw'] = ch.raw;
+                        if (i === 0) sanity.push({ field: name, reason: ch.reason, raw: ch.raw, curr: r[k], base: base[k], date: r.date, baseDate: base.date });
+                    }
+                }
+            }
             return out;
         });
 
@@ -139,7 +207,7 @@
             ? div(report.marketCap + latest.netDebt, ttmEbitda) : null;
 
         const flags = computeFlags(rows);
-        const beat = computeBeat(latest);
+        const beat = computeBeat(latest, rows);
         const score = computeScore(rows, { peTrailing, pb, beat, flags });
         const valuation = { peTrailing, pb, roeTTM, fcfYield, evToEbitda, ttmNetIncome: ttmHasFull ? ttmNetIncome : null, ttmRevenue: ttmHasFull ? ttmRevenue : null };
         const keyPoints = computeKeyPoints(rows, { beat, valuation, currency: report.currency });
@@ -174,12 +242,56 @@
             accountingNotes,
             insiders: report.insiders || null,
             rpo: report.rpo || null,
+            mergeSkipped: report.mergeSkipped || [],
             sanity,
         };
     }
-    // Year-ago / previous-quarter row of rows[i] (date-matched when the sanity module is loaded).
-    const yoyRow = (rows, i) => { const r = rows[i]; return (r && typeof r._yoyIdx === 'number') ? (r._yoyIdx >= 0 ? rows[r._yoyIdx] : null) : rows[i + 4]; };
-    const qoqRow = (rows, i) => { const r = rows[i]; return (r && typeof r._qoqIdx === 'number') ? (r._qoqIdx >= 0 ? rows[r._qoqIdx] : null) : rows[i + 1]; };
+    // Year-ago / previous-quarter row of a row (date-matched in buildReport; null when absent).
+    const yoyOf = (rows, r) => (r && r._yoyIdx >= 0) ? rows[r._yoyIdx] : null;
+    const qoqOf = (rows, r) => (r && r._qoqIdx >= 0) ? rows[r._qoqIdx] : null;
+    const yoyRow = (rows, i) => yoyOf(rows, rows[i]);
+    const qoqRow = (rows, i) => qoqOf(rows, rows[i]);
+
+    // ── Comparison table for one quarter (the view's "מול אשתקד" / "מול רבעון קודם" modes) ──
+    // rows[i] against its year-ago quarter (mode 'yoy') or the quarter before it ('qoq').
+    // → { cur, base|null, mode, curLabel, curFiscal, baseLabel, baseFiscal, changes: { key: change } }
+    //   baseLabel names the expected quarter even when it is missing from the data.
+    function compareQuarter(model, i, mode) {
+        const rows = (model && model.rows) || [];
+        const cur = rows[i];
+        if (!cur) return null;
+        const base = mode === 'qoq' ? qoqOf(rows, cur) : yoyOf(rows, cur);
+        const skipMap = skipMapOf(model.mergeSkipped);
+        const changes = {};
+        for (const key of Object.keys(CHANGE_TYPE)) changes[key] = changeBetween(cur, base, key, skipMap);
+        return {
+            cur, base, mode,
+            curLabel: cur.label || labelOf(cur), curFiscal: cur.fiscalLabel || null,
+            baseLabel: base ? (base.label || labelOf(base)) : (mode === 'qoq' ? cur.qoqLabel : cur.yoyLabel),
+            baseFiscal: base ? (base.fiscalLabel || null) : null,
+            changes,
+        };
+    }
+    // Year-over-year series for a chart: the latest quarters (newest first, up to `max`) that have
+    // the metric, each with its year-ago value. Older quarters without a year-ago match are dropped
+    // as long as at least `min` remain (so a 5-quarter ת"א history still shows 4 bars).
+    // → [{ date, label, fiscal, value, yaLabel, yaValue|null, change }] oldest → newest
+    function yoySeries(model, key, opts) {
+        const max = (opts && opts.max) || 8, min = (opts && opts.min) || 4;
+        const rows = (model && model.rows) || [];
+        const skipMap = skipMapOf(model && model.mergeSkipped);
+        let list = rows.filter(r => isNum(r[key])).slice(0, max).map(r => {
+            const y = yoyOf(rows, r);
+            return {
+                date: r.date, label: r.label || labelOf(r), short: S() ? S().quarterLabels(r).calShort : (r.label || ''),
+                fiscal: r.fiscalLabel || null, value: r[key],
+                yaLabel: y ? (y.label || labelOf(y)) : r.yoyLabel, yaValue: y && isNum(y[key]) ? y[key] : null,
+                change: changeBetween(r, y, key, skipMap),
+            };
+        });
+        while (list.length > min && list[list.length - 1].yaValue == null) list.pop();
+        return list.reverse();
+    }
 
     // ── Attention notes — sharp deteriorations worth flagging in the table area.
     // Compares the latest quarter vs the prior quarter (QoQ) and the same quarter
@@ -199,7 +311,12 @@
         };
         const notes = [];
         const pp = (x) => (x * 100).toFixed(1);
-        const QoQ = 'לעומת הרבעון הקודם', YoY = 'לעומת הרבעון המקביל אשתקד';
+        // Name the quarters being compared ("לעומת Q3 2025 (הרבעון המקביל אשתקד)").
+        const aL = a.label || labelOf(a);
+        const QoQ = `לעומת ${qoq ? (qoq.label || labelOf(qoq)) : (a.qoqLabel || '')} (הרבעון הקודם)`;
+        const YoY = `לעומת ${yoy ? (yoy.label || labelOf(yoy)) : (a.yoyLabel || '')} (הרבעון המקביל אשתקד)`;
+        // A comparison the engine rejected as mixing two sources' definitions is not used here either.
+        const mixed = (name) => a[name + 'NC'] === 'mixed_source';
         // Same ceiling as the table's "לא בר השוואה" guard (lib/report-sanity.js): a % above it is noise.
         const MAX_CHG = (S() && S().MAX_ABS_CHANGE) || 3;
 
@@ -215,11 +332,16 @@
             const cur = a[m.k];
             if (!isNum(cur)) return;
             const qPrev = qoq && qoq[m.k], yPrev = yoy && yoy[m.k];
-            const dq = (isNum(qPrev) && qPrev > 0) ? (cur - qPrev) / qPrev : null;
-            const dy = (isNum(yPrev) && yPrev > 0) ? (cur - yPrev) / yPrev : null;
+            const dq = (isNum(qPrev) && qPrev > 0 && !mixed('qoq' + cap1(m.k))) ? (cur - qPrev) / qPrev : null;
+            const dy = (isNum(yPrev) && yPrev > 0 && !mixed('yoy' + cap1(m.k))) ? (cur - yPrev) / yPrev : null;
 
-            // A real negative turn is always serious (regardless of seasonality).
-            if (cur < 0) { notes.push({ he: `${m.subject} ${m.neg} ${QoQ}.`, severity: 'high' }); return; }
+            // A real negative turn is always serious (regardless of seasonality). Name the comparison
+            // it turned negative against; a value already negative before isn't a "turn".
+            if (cur < 0) {
+                const vs = (isNum(qPrev) && qPrev >= 0) ? QoQ : ((isNum(yPrev) && yPrev >= 0) ? YoY : null);
+                notes.push({ he: vs ? `${m.subject} ${m.neg} ב-${aL} ${vs}.` : `${m.subject} ב-${aL}: ${money(cur)} — שלילי גם ברבעון הקודם.`, severity: 'high' });
+                return;
+            }
 
             // Genuine YoY decline → the accurate deterioration signal.
             if (dy != null && dy <= -0.10) {
@@ -246,8 +368,8 @@
         [{ k: 'grossMargin', he: 'שיעור הרווח הגולמי' }, { k: 'operatingMargin', he: 'שיעור הרווח התפעולי' },
          { k: 'ebitdaMargin', he: 'שיעור ה-EBITDA' }, { k: 'netMargin', he: 'שיעור הרווח הנקי' }].forEach(({ k, he }) => {
             if (!isNum(a[k])) return;
-            const dq = (qoq && isNum(qoq[k])) ? a[k] - qoq[k] : null;
-            const dy = (yoy && isNum(yoy[k])) ? a[k] - yoy[k] : null;
+            const dq = isNum(a['qoq' + cap1(k)]) ? a['qoq' + cap1(k)] : null;   // pp vs previous quarter
+            const dy = isNum(a['yoy' + cap1(k)]) ? a['yoy' + cap1(k)] : null;   // pp vs year-ago quarter
             if (isNum(dy) && dy <= -0.03) {
                 notes.push({ he: `${he} ירד בכ-${pp(-dy)} נק׳ אחוז ${YoY}.`, severity: dy <= -0.06 ? 'high' : 'warn' });
                 return;
@@ -279,13 +401,27 @@
         };
         const p1 = (x) => (x * 100).toFixed(1) + '%';
         const add = (he, tone) => pts.push({ he, tone: tone || 'neutral' });
+        // Every comparison names its two quarters: "הכנסות Q3 2026 עלו ב-58.5% לעומת Q3 2025".
+        const y = yoyRow(rows, 0);
+        const aL = a.label || labelOf(a), yL = y ? (y.label || labelOf(y)) : a.yoyLabel;
 
+        if (!y) {
+            add(`${S() ? S().NO_BASE_LABEL : 'אין נתון לרבעון המקביל'} (${yL}) — ההשוואה השנתית של ${aL} אינה זמינה.`, 'neutral');
+        }
         if (isNum(a.yoyRevenue))
-            add(`ההכנסות ${a.yoyRevenue >= 0 ? 'צמחו' : 'ירדו'} ב-${p1(Math.abs(a.yoyRevenue))} מול הרבעון המקביל אשתקד.`, a.yoyRevenue >= 0 ? 'pos' : 'neg');
+            add(`הכנסות ${aL} ${a.yoyRevenue >= 0 ? 'עלו' : 'ירדו'} ב-${p1(Math.abs(a.yoyRevenue))} לעומת ${yL}.`, a.yoyRevenue >= 0 ? 'pos' : 'neg');
+        else if (a.yoyRevenueNC === 'too_large' && y)
+            add(`הכנסות ${aL} עלו מ-${money(y.revenue)} ל-${money(a.revenue)} לעומת ${yL} (בסיס השוואה נמוך — שינוי באחוזים לא בר השוואה).`, 'pos');
         if (isNum(a.yoyNetIncome))
-            add(`הרווח הנקי ${a.yoyNetIncome >= 0 ? 'עלה' : 'ירד'} ב-${p1(Math.abs(a.yoyNetIncome))} מול אשתקד.`, a.yoyNetIncome >= 0 ? 'pos' : 'neg');
+            add(`הרווח הנקי ב-${aL} ${a.yoyNetIncome >= 0 ? 'עלה' : 'ירד'} ב-${p1(Math.abs(a.yoyNetIncome))} לעומת ${yL}.`, a.yoyNetIncome >= 0 ? 'pos' : 'neg');
         else if (a.yoyNetIncomeNC === 'sign_flip' && isNum(a.netIncome))
-            add(`הרווח הנקי עבר ${a.netIncome > 0 ? 'מהפסד לרווח' : 'מרווח להפסד'} מול הרבעון המקביל אשתקד (שינוי באחוזים אינו בר השוואה).`, a.netIncome > 0 ? 'pos' : 'neg');
+            add(`הרווח הנקי ב-${aL} עבר ${a.netIncome > 0 ? 'מהפסד לרווח' : 'מרווח להפסד'} לעומת ${yL}: מ-${money(y && y.netIncome)} ל-${money(a.netIncome)} (שינוי באחוזים אינו בר השוואה).`, a.netIncome > 0 ? 'pos' : 'neg');
+        else if (a.yoyNetIncomeNC === 'neg_base' && y && isNum(a.netIncome))
+            add(`ההפסד הנקי ב-${aL} ${a.netIncome > y.netIncome ? 'הצטמצם' : 'התרחב'} לעומת ${yL}: מ-${money(y.netIncome)} ל-${money(a.netIncome)} (שינוי באחוזים אינו בר השוואה).`, a.netIncome > y.netIncome ? 'pos' : 'neg');
+        else if (a.yoyNetIncomeNC === 'too_large' && y)
+            add(`הרווח הנקי ב-${aL} עלה מ-${money(y.netIncome)} ל-${money(a.netIncome)} לעומת ${yL} (בסיס השוואה נמוך — שינוי באחוזים לא בר השוואה).`, 'pos');
+        if (isNum(a.yoyOperatingMargin) && Math.abs(a.yoyOperatingMargin) >= 0.01)
+            add(`שיעור הרווח התפעולי ב-${aL} ${a.yoyOperatingMargin >= 0 ? 'עלה' : 'ירד'} ב-${(Math.abs(a.yoyOperatingMargin) * 100).toFixed(1)} נק׳ אחוז לעומת ${yL}.`, a.yoyOperatingMargin >= 0 ? 'pos' : 'neg');
         if (isNum(a.netMargin))
             add(`שיעור הרווח הנקי עומד על ${p1(a.netMargin)}.`, a.netMargin >= 0.10 ? 'pos' : (a.netMargin < 0 ? 'neg' : 'neutral'));
         if (isNum(a.ebitdaMargin))
@@ -301,7 +437,7 @@
         if (isNum(a.currentRatio))
             add(`יחס שוטף ${a.currentRatio.toFixed(2)} — ${a.currentRatio >= 1.5 ? 'נזילות איתנה' : (a.currentRatio < 1 ? 'נזילות מתוחה' : 'נזילות סבירה')}.`, a.currentRatio >= 1.5 ? 'pos' : (a.currentRatio < 1 ? 'neg' : 'neutral'));
         if (isNum(ctx.valuation.peTrailing))
-            add(`מכפיל רווח (P/E, 12ח') ${ctx.valuation.peTrailing.toFixed(1)}.`, 'neutral');
+            add(`מכפיל רווח (P/E, שנים-עשר חודשים) ${ctx.valuation.peTrailing.toFixed(1)}.`, 'neutral');
         if (ctx.beat && ctx.beat.label && ctx.beat.label !== 'אין נתונים')
             add(`מגמה: ${ctx.beat.label}.`, ctx.beat.improved ? 'pos' : 'neutral');
         return pts;
@@ -310,9 +446,12 @@
     // ── Risk flags (deterministic). severity: 'high' (red) | 'warn' (amber) ──
     function computeFlags(rows) {
         const f = [];
-        const a = rows[0], b = rows[1], c = rows[2];
+        // b = the quarter before a, c = the quarter before b — matched by date, not by position.
+        const a = rows[0], b = qoqOf(rows, a), c = qoqOf(rows, b);
         if (!a) return f;
         const push = (id, severity, he) => f.push({ id, severity, he });
+        const y = yoyOf(rows, a);
+        const aL = a.label || labelOf(a), yL = y ? (y.label || labelOf(y)) : a.yoyLabel;
 
         if (isNum(a.totalEquity) && a.totalEquity < 0)
             push('negEquity', 'high', 'הון עצמי שלילי — החברה ממונפת מעבר לנכסיה (סיכון סולבנטיות).');
@@ -329,15 +468,15 @@
                 push('opCompression', 'warn', 'הרווחיות התפעולית מתכווצת שני רבעונים ברציפות.');
         }
         if (isNum(a.yoyRevenue) && a.yoyRevenue < 0)
-            push('revDecline', 'high', `הכנסות בירידה של ${(a.yoyRevenue * 100).toFixed(1)}% מול הרבעון המקביל אשתקד.`);
+            push('revDecline', 'high', `הכנסות ${aL} ירדו ב-${(Math.abs(a.yoyRevenue) * 100).toFixed(1)}% לעומת ${yL} (הרבעון המקביל אשתקד).`);
         else if (isNum(a.yoyRevenue) && isNum(b?.yoyRevenue) && a.yoyRevenue < b.yoyRevenue && a.yoyRevenue < 0.05)
-            push('growthDecel', 'warn', 'קצב צמיחת ההכנסות מאט — מומנטום עסקי נחלש.');
+            push('growthDecel', 'warn', `קצב צמיחת ההכנסות מאט — ${(a.yoyRevenue * 100).toFixed(1)}% ב-${aL} לעומת ${(b.yoyRevenue * 100).toFixed(1)}% ב-${b.label || labelOf(b)} (כל רבעון מול המקביל לו אשתקד).`);
         if (isNum(a.yoyEps) && a.yoyEps < 0)
-            push('epsDecline', 'warn', 'רווח למניה (EPS) נמוך מהרבעון המקביל אשתקד.');
+            push('epsDecline', 'warn', `רווח למניה (EPS) ב-${aL} נמוך ב-${(Math.abs(a.yoyEps) * 100).toFixed(1)}% מ-${yL}.`);
         if (isNum(a.debtToEquity) && a.debtToEquity > 2)
             push('highLeverage', 'high', `מינוף גבוה — יחס חוב/הון של ${a.debtToEquity.toFixed(2)} (מעל 2).`);
         else if (isNum(a.debtToEquity) && isNum(b?.debtToEquity) && a.debtToEquity > 1 && a.debtToEquity > b.debtToEquity * 1.3)
-            push('risingLeverage', 'warn', 'המינוף עולה במהירות מול הרבעון הקודם.');
+            push('risingLeverage', 'warn', `המינוף עולה במהירות: ${a.debtToEquity.toFixed(2)} ב-${aL} לעומת ${b.debtToEquity.toFixed(2)} ב-${b.label || labelOf(b)}.`);
         if (isNum(a.currentRatio) && a.currentRatio < 1)
             push('liquidity', 'high', `יחס שוטף מתחת ל-1 (${a.currentRatio.toFixed(2)}) — הון חוזר שלילי, סיכון נזילות.`);
         if (isNum(a.fcf) && a.fcf < 0)
@@ -367,7 +506,9 @@
         };
         const notes = [];
         const add = (he, tone, tag) => notes.push({ he, tone: tone || 'neutral', tag });
-        const b = rows[1], y = yoyRow(rows, 0);         // prior quarter, year-ago quarter (date-matched)
+        const b = qoqRow(rows, 0), y = yoyRow(rows, 0);  // prior quarter, year-ago quarter (date-matched)
+        const aL = a.label || labelOf(a);
+        const bL = b ? (b.label || labelOf(b)) : '', yL = y ? (y.label || labelOf(y)) : '';
         const recent = rows.slice(1, 5).filter(r => isNum(r.capex));
         const avgCapex = recent.length ? recent.reduce((s, r) => s + Math.abs(r.capex), 0) / recent.length : null;
 
@@ -413,17 +554,17 @@
         if (isNum(dA) && isNum(dB) && dB > 0) {
             const dDebt = dA - dB;
             if (dDebt > dB * 0.15)
-                add(`גיוס חוב נטו של ${money(dDebt)} מול הרבעון הקודם — צפוי להגדיל את הוצאות הריבית.`, 'neg', 'debt_up');
+                add(`גיוס חוב נטו של ${money(dDebt)} ב-${aL} לעומת ${bL} (הרבעון הקודם) — צפוי להגדיל את הוצאות הריבית.`, 'neg', 'debt_up');
             else if (dDebt < -dB * 0.15)
-                add(`פירעון חוב נטו של ${money(-dDebt)} מול הרבעון הקודם — מפחית את נטל הריבית.`, 'pos', 'debt_down');
+                add(`פירעון חוב נטו של ${money(-dDebt)} ב-${aL} לעומת ${bL} (הרבעון הקודם) — מפחית את נטל הריבית.`, 'pos', 'debt_down');
         }
         // 7) Buyback / dilution — share-count change moves EPS even at flat net income.
         if (isNum(a.sharesOut) && isNum(y?.sharesOut) && y.sharesOut > 0) {
             const dSh = a.sharesOut / y.sharesOut - 1;
             if (dSh < -0.02)
-                add(`רכישה עצמית של מניות — מצבת המניות ירדה ב-${(Math.abs(dSh) * 100).toFixed(1)}% מול אשתקד, מה שמגדיל את הרווח למניה (EPS).`, 'pos', 'buyback');
+                add(`רכישה עצמית של מניות — מצבת המניות ירדה ב-${(Math.abs(dSh) * 100).toFixed(1)}% ב-${aL} לעומת ${yL}, מה שמגדיל את הרווח למניה (EPS).`, 'pos', 'buyback');
             else if (dSh > 0.03)
-                add(`דילול — מצבת המניות עלתה ב-${(dSh * 100).toFixed(1)}% מול אשתקד (הנפקה/תגמול הוני), מה שמדלל את הרווח למניה.`, 'neg', 'dilution');
+                add(`דילול — מצבת המניות עלתה ב-${(dSh * 100).toFixed(1)}% ב-${aL} לעומת ${yL} (הנפקה/תגמול הוני), מה שמדלל את הרווח למניה.`, 'neg', 'dilution');
         }
         // 8) R&D load — a discretionary expense that weighs on operating profit but funds growth.
         if (isNum(a.rd) && a.rd > 0 && isNum(a.revenue) && a.revenue > 0) {
@@ -440,16 +581,19 @@
     }
 
     // ── Green "השתפרה" verdict — improvement vs. prior period ──
-    function computeBeat(latest) {
+    // rows (optional) names the compared quarters in the label: "שיפור מול Q3 2025 (הרבעון המקביל אשתקד)".
+    function computeBeat(latest, rows) {
         if (!latest) return { improved: false, yoy: false, qoq: false, label: 'אין נתונים' };
         const up = (x) => isNum(x) && x > 0;
         const yoy = up(latest.yoyRevenue) && up(latest.yoyNetIncome) && (latest.yoyEps == null || up(latest.yoyEps));
         const qoq = up(latest.qoqRevenue) && up(latest.qoqNetIncome);
         const improved = yoy || qoq;
+        const y = rows ? yoyOf(rows, latest) : null, p = rows ? qoqOf(rows, latest) : null;
+        const yL = y ? (y.label || labelOf(y)) : (latest.yoyLabel || ''), pL = p ? (p.label || labelOf(p)) : (latest.qoqLabel || '');
         let label = 'ללא שיפור מובהק';
-        if (yoy && qoq) label = 'שיפור מול אשתקד וגם מול הרבעון הקודם';
-        else if (yoy) label = 'שיפור מול הרבעון המקביל אשתקד';
-        else if (qoq) label = 'שיפור מול הרבעון הקודם';
+        if (yoy && qoq) label = yL && pL ? `שיפור מול ${yL} (אשתקד) וגם מול ${pL} (הרבעון הקודם)` : 'שיפור מול אשתקד וגם מול הרבעון הקודם';
+        else if (yoy) label = yL ? `שיפור מול ${yL} (הרבעון המקביל אשתקד)` : 'שיפור מול הרבעון המקביל אשתקד';
+        else if (qoq) label = pL ? `שיפור מול ${pL} (הרבעון הקודם)` : 'שיפור מול הרבעון הקודם';
         return { improved, yoy, qoq, label };
     }
 
@@ -543,12 +687,28 @@
         const insStr = ins && ins.length
             ? ins.slice(0, 6).map(x => `${x.date} ${x.type === 'buy' ? 'קנייה' : 'מכירה'} ${x.name || ''}${x.role ? ' (' + x.role + ')' : ''}${x.value != null ? ' ~' + fmtMoney(x.value) : (x.shares != null ? ' ' + x.shares.toLocaleString('en-US') + ' מניות' : '')}`).join('; ')
             : null;
-        // GRANULAR per-quarter trend (last 6 q) — the raw numbers the AI must use to derive
+        // GRANULAR per-quarter trend (last 8 q) — the raw numbers the AI must use to derive
         // PRECISE, data-grounded conclusions (e.g. exactly why FCF/margins moved) instead of
-        // generic guesses. Each line is one quarter, newest first.
+        // generic guesses. Each line is one quarter, newest first, NAMED by its calendar quarter
+        // (fiscal label alongside) and with every YoY naming the year-ago quarter it compares to.
         const fmtPp = (x) => isNum(x) ? (x * 100).toFixed(1) + '%' : '—';
-        const qLine = (r) => `${r.date}: הכנסה ${fmtMoney(r.revenue) || '—'} (YoY ${fmtPp(r.yoyRevenue)}), שולי-גולמי ${fmtPp(r.grossMargin)}, שולי-תפעולי ${fmtPp(r.operatingMargin)}, שולי-נקי ${fmtPp(r.netMargin)}, רווח-נקי ${fmtMoney(r.netIncome) || '—'} (YoY ${fmtPp(r.yoyNetIncome)}), תזרים-תפעולי ${fmtMoney(r.operatingCashFlow) || '—'}, CapEx ${fmtMoney(r.capex) || '—'}, FCF ${fmtMoney(r.fcf) || '—'}, מו"פ ${fmtMoney(r.rd) || '—'}, חוב-פיננסי ${fmtMoney(debtOf(r)) || '—'}, מזומן+ני"ע ${fmtMoney(liquidOf(r)) || '—'}`;
-        const quartersTable = rows.slice(0, 6).map(qLine).join('\n');
+        const fmtChg = (r, name) => isNum(r[name]) ? (r[name] > 0 ? '+' : '') + (r[name] * 100).toFixed(1) + '%' : (r[name + 'NC'] ? 'לא בר השוואה' : '—');
+        const fmtPpChg = (x) => isNum(x) ? (x > 0 ? '+' : '') + (x * 100).toFixed(1) + ' נק׳' : '—';
+        const qLine = (r) => {
+            const y = yoyOf(rows, r);
+            const vs = y ? `מול ${y.label || labelOf(y)}` : `אין נתון ל-${r.yoyLabel || 'רבעון המקביל'}`;
+            return `${r.label || labelOf(r)}${r.fiscalLabel ? ` (פיסקלי ${r.fiscalLabel})` : ''}, הסתיים ${r.date}: ` +
+                `הכנסה ${fmtMoney(r.revenue) || '—'} (YoY ${vs}: ${fmtChg(r, 'yoyRevenue')}), ` +
+                `רווח-תפעולי ${fmtMoney(r.operatingIncome) || '—'} (YoY ${fmtChg(r, 'yoyOperatingIncome')}), ` +
+                `רווח-נקי ${fmtMoney(r.netIncome) || '—'} (YoY ${fmtChg(r, 'yoyNetIncome')}), EPS ${isNum(r.eps) ? r.eps.toFixed(2) : '—'} (YoY ${fmtChg(r, 'yoyEps')}), ` +
+                `שולי-גולמי ${fmtPp(r.grossMargin)} (${fmtPpChg(r.yoyGrossMargin)} YoY), שולי-תפעולי ${fmtPp(r.operatingMargin)} (${fmtPpChg(r.yoyOperatingMargin)} YoY), שולי-נקי ${fmtPp(r.netMargin)} (${fmtPpChg(r.yoyNetMargin)} YoY), ` +
+                `תזרים-תפעולי ${fmtMoney(r.operatingCashFlow) || '—'} (YoY ${fmtChg(r, 'yoyOperatingCashFlow')}), CapEx ${fmtMoney(r.capex) || '—'}, FCF ${fmtMoney(r.fcf) || '—'} (YoY ${fmtChg(r, 'yoyFcf')}), ` +
+                `מו"פ ${fmtMoney(r.rd) || '—'}, חוב-פיננסי ${fmtMoney(debtOf(r)) || '—'}, מזומן+ני"ע ${fmtMoney(liquidOf(r)) || '—'}`;
+        };
+        const quartersTable = rows.slice(0, 8).map(qLine).join('\n');
+        const y0 = yoyOf(rows, a), p0 = qoqOf(rows, a);
+        const aL = a.label || labelOf(a), yL = y0 ? (y0.label || labelOf(y0)) : (a.yoyLabel || ''), pL = p0 ? (p0.label || labelOf(p0)) : (a.qoqLabel || '');
+        const named = (name) => `${fmtChg(a, name)} (${aL} מול ${yL})`;
         return {
             company: model.companyName,
             symbol: model.symbol,
@@ -560,8 +720,13 @@
             ebitdaMargin: fmtP(a.ebitdaMargin),
             netMargin: fmtP(a.netMargin),
             roeTTM: fmtP(model.valuation?.roeTTM),
-            revenueYoY: fmtP(a.yoyRevenue),
-            epsYoY: fmtP(a.yoyEps),
+            latestQuarter: `${aL}${a.fiscalLabel ? ` (פיסקלי ${a.fiscalLabel})` : ''}, הסתיים ${a.date || ''}`,
+            // Which quarters every comparison pits against each other — the AI must name them.
+            comparisonBasis: `השוואה שנתית (YoY) = הרבעון מול אותו רבעון שנה קודם: ${aL} מול ${yL}${y0 ? '' : ' (אין נתון לרבעון המקביל)'}; השוואה רבעונית (QoQ) = ${aL} מול ${pL}.`,
+            revenueYoY: named('yoyRevenue'),
+            netIncomeYoY: named('yoyNetIncome'),
+            epsYoY: named('yoyEps'),
+            revenueQoQ: `${fmtChg(a, 'qoqRevenue')} (${aL} מול ${pL})`,
             debtToEquity: isNum(a.debtToEquity) ? a.debtToEquity.toFixed(2) : 'n/a',
             currentRatio: isNum(a.currentRatio) ? a.currentRatio.toFixed(2) : 'n/a',
             peTrailing: isNum(model.valuation?.peTrailing) ? model.valuation.peTrailing.toFixed(1) : 'n/a',
@@ -576,7 +741,11 @@
         };
     }
 
-    const API = { buildReport, quarterMetrics, computeFlags, computeBeat, computeScore, computeKeyPoints, computeAttentionNotes, computeAccountingNotes, aiContext };
+    const API = {
+        buildReport, quarterMetrics, computeFlags, computeBeat, computeScore, computeKeyPoints, computeAttentionNotes, computeAccountingNotes, aiContext,
+        compareQuarter, yoySeries, changeBetween, findYearAgo, findPrevQuarter,
+        PCT_METRICS, PP_METRICS, CHANGE_TYPE, MAX_QUARTERS,
+    };
     if (typeof module !== 'undefined' && module.exports) module.exports = API;
     if (typeof root !== 'undefined') {
         root.ReportsEngine = API;
