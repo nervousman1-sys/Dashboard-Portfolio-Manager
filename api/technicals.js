@@ -80,7 +80,7 @@ const _CORE_US = {
 };
 
 async function fetchSP500() {
-    const r = await fetch('https://en.wikipedia.org/wiki/List_of_S%26P_500_companies', { headers: { ...UA, Accept: 'text/html' } });
+    const r = await fetchWithTimeout('https://en.wikipedia.org/wiki/List_of_S%26P_500_companies', { headers: { ...UA, Accept: 'text/html' } }, 12000);
     const html = await r.text();
     const sect = html.split('id="constituents"')[1] || html;
     const out = new Set();
@@ -98,25 +98,52 @@ async function fetchSP500() {
     return [...out];
 }
 
+// fetch() with a hard deadline. api.nasdaq.com intermittently accepts the connection and
+// never answers (seen from Vercel and from the VPS since 2026-10-26); without a deadline the
+// whole tickers call hung until the platform killed it → 502 → the reports agent swept only
+// its handful of watched symbols.
+async function fetchWithTimeout(url, opts, ms) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), ms || 6000);
+    try { return await fetch(url, { ...(opts || {}), signal: ctl.signal }); }
+    finally { clearTimeout(t); }
+}
+
+function _ndxClean(list) {
+    return [...new Set(list
+        .map(x => String(x || '').toUpperCase().trim().replace('.', '-'))
+        .filter(t => /^[A-Z][A-Z0-9\-]{0,6}$/.test(t)))];
+}
+
 async function fetchNasdaq100() {
-    // Primary: Nasdaq's OWN index-components API (authoritative, ~103 rows incl. dual
-    // classes). The Wikipedia article dropped its constituents table in July 2026, which
-    // silently broke the old parse ("ndx constituent parse too small: 14").
+    // 1) Nasdaq's OWN index-components API (authoritative, ~103 rows incl. dual classes).
     try {
-        const r = await fetch('https://api.nasdaq.com/api/quote/list-type/nasdaq100', {
+        const r = await fetchWithTimeout('https://api.nasdaq.com/api/quote/list-type/nasdaq100', {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Accept': 'application/json', 'Accept-Language': 'en-US' },
-        });
+        }, 6000);
         if (r.ok) {
             const j = await r.json();
             const rows = (j && j.data && j.data.data && j.data.data.rows) || [];
-            const out = [...new Set(rows
-                .map(x => String(x.symbol || '').toUpperCase().trim().replace('.', '-'))
-                .filter(t => /^[A-Z][A-Z0-9\-]{0,6}$/.test(t)))];
+            const out = _ndxClean(rows.map(x => x.symbol));
             if (out.length >= 80) return out;   // sanity: a real NDX list is ~100 names
         }
+    } catch (e) { /* timeout / network → next source */ }
+    // 2) Slickcharts constituents page (server-rendered table: <a href="/symbol/AAPL">AAPL</a>).
+    try {
+        const r = await fetchWithTimeout('https://www.slickcharts.com/nasdaq100', {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Accept': 'text/html' },
+        }, 6000);
+        if (r.ok) {
+            const html = await r.text();
+            const re = /<a href="\/symbol\/([A-Z][A-Z0-9.\-]{0,6})">\1<\/a>/g;
+            const found = []; let m;
+            while ((m = re.exec(html)) !== null) found.push(m[1]);
+            const out = _ndxClean(found);
+            if (out.length >= 80) return out;
+        }
     } catch (e) { /* fall through to the Wikipedia parse */ }
-    // Fallback: the Wikipedia constituents table (only useful if the article restores it).
-    const r = await fetch('https://en.wikipedia.org/wiki/Nasdaq-100', { headers: { ...UA, Accept: 'text/html' } });
+    // 3) The Wikipedia constituents table (only useful if the article restores it).
+    const r = await fetchWithTimeout('https://en.wikipedia.org/wiki/Nasdaq-100', { headers: { ...UA, Accept: 'text/html' } }, 6000);
     const html = await r.text();
     const sect = html.split('id="constituents"')[1] || html;
     const out = new Set();
@@ -149,9 +176,9 @@ const _R2K_CORE = {
 async function fetchRussell2000() {
     let rows = [];
     try {
-        const r = await fetch('https://api.nasdaq.com/api/screener/stocks?download=true', {
+        const r = await fetchWithTimeout('https://api.nasdaq.com/api/screener/stocks?download=true', {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Accept': 'application/json', 'Accept-Language': 'en-US' },
-        });
+        }, 15000);
         if (r.ok) { const j = await r.json(); rows = (j && j.data && (j.data.rows || (j.data.table && j.data.table.rows))) || []; }
     } catch (e) { /* fall back to the curated core below */ }
 

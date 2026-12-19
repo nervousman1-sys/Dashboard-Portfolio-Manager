@@ -74,7 +74,7 @@ if (opens !== closes) {
 }
 
 // Re-stamp the version onto each local asset's URL (touches only the attribute value, never the tag).
-html = html.replace(/(src="js\/[a-zA-Z0-9_.-]+\.js)(\?v=[^"]*)?"/g, `$1?v=${VER}"`);
+html = html.replace(/(src="(?:js|lib)\/[a-zA-Z0-9_.-]+\.js)(\?v=[^"]*)?"/g, `$1?v=${VER}"`);   // lib/: shared browser+Node modules (report-sanity.js)
 html = html.replace(/(href="css\/[a-zA-Z0-9_.-]+\.css)(\?v=[^"]*)?"/g, `$1?v=${VER}"`);
 fs.writeFileSync(idxPath, html, 'utf-8');
 

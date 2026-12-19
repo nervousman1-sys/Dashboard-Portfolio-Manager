@@ -33,6 +33,9 @@ async function fetchQuote(symbol) {
         currency: m.currency || 'USD',
         yearHigh: m.fiftyTwoWeekHigh > 0 ? m.fiftyTwoWeekHigh : null,
         yearLow: m.fiftyTwoWeekLow > 0 ? m.fiftyTwoWeekLow : null,
+        // Epoch ms of the last regular-session trade, so the reports view can show
+        // "price as of <time>" instead of an unlabeled (possibly stale) number.
+        time: m.regularMarketTime > 0 ? m.regularMarketTime * 1000 : null,
     };
 }
 

@@ -1260,11 +1260,13 @@ async function _repFetchStoredReport(symbol) {
     try {
         if (typeof supabaseClient === 'undefined' || !supabaseClient) return null;
         const { data, error } = await supabaseClient.from('company_reports')
-            .select('report, next_earnings').eq('symbol', String(symbol).toUpperCase()).maybeSingle();
+            .select('report, next_earnings, updated_at').eq('symbol', String(symbol).toUpperCase()).maybeSingle();
         if (error || !data || !data.report) return null;
         const rep = data.report;
         if (!rep || !Array.isArray(rep.quarters) || !rep.quarters.length) return null;
         if (!rep.nextEarningsDate && data.next_earnings) rep.nextEarningsDate = data.next_earnings;
+        // Rows written before price_as_of existed: the row's write time is when the agent fetched that price.
+        if (!rep.price_as_of && !rep.priceAsOf && data.updated_at) rep.price_as_of = data.updated_at;
         return rep;
     } catch (e) { return null; }
 }
@@ -1280,6 +1282,81 @@ async function _repFetchReportedDate(symbol) {
     } catch (e) { return null; }
 }
 
+// Live price for the valuation figures. The stored/CDN-cached report blob can carry a price that is
+// days or months old (ANET's blob said $166.62 while it closed at $226.20), and P/E, P/B, EV/EBITDA
+// and FCF yield are all computed off it. → { price, time (epoch ms), currency } | null
+async function _repFetchLiveQuote(symbol) {
+    try {
+        const sym = String(symbol).toUpperCase();
+        const r = await fetch(`/api/quote?symbols=${encodeURIComponent(sym)}`, { headers: { Accept: 'application/json' } });
+        if (!r.ok) return null;
+        const j = await r.json();
+        const q = j && (j[sym] || (j.quotes && j.quotes[sym]));
+        return (q && q.price > 0) ? q : null;
+    } catch (e) { return null; }
+}
+// Override report.price with the live quote and recompute marketCap = price × latest share count
+// BEFORE the engine runs, so every multiple uses today's price. If the quote failed, keep the stored
+// price and mark it stale (the header then shows "מחיר לא עדכני" with that price's date).
+function _repApplyLivePrice(report, quote) {
+    if (!report) return;
+    const storedAsOf = report.price_as_of || report.priceAsOf || null;
+    if (!quote || !(quote.price > 0)) { report.priceLive = false; report.priceAsOf = storedAsOf; return; }
+    let px = Number(quote.price), qCur = quote.currency || null;
+    if (qCur === 'ILA') { px = px / 100; qCur = 'ILS'; }   // TASE quotes arrive in agorot
+    const oldPx = report.price;
+    const shares = ((report.quarters || []).find(q => q && q.sharesOut > 0) || {}).sharesOut || null;
+    // price × shares only when the quote and the statements share a currency (an ADR quoted in USD
+    // with statements in another currency must not mix); otherwise scale the old cap by the price move.
+    const sameCur = !qCur || !report.currency || qCur === report.currency;
+    if (shares && sameCur) report.marketCap = px * shares;
+    else if (report.marketCap != null && oldPx > 0) report.marketCap = report.marketCap * (px / oldPx);
+    report.price = px;
+    report.priceAsOf = quote.time ? new Date(quote.time).toISOString() : new Date().toISOString();
+    report.priceLive = true;
+}
+// Fetch the report bypassing every cache (unique rv) — used when the header detects that a NEWER
+// report was published than the quarter on screen.
+async function _repFetchFreshReport(symbol) {
+    try {
+        const r = await fetch(`/api/technicals?mode=report&symbol=${encodeURIComponent(symbol)}&market=${_repMarket}&rv=${Date.now()}`, { headers: { Accept: 'application/json' } });
+        if (!r.ok) return null;
+        const j = await r.json();
+        return (j && Array.isArray(j.quarters) && j.quarters.length) ? j : null;
+    } catch (e) { return null; }
+}
+
+// Stamp the report with ONLY a release date that belongs to its own quarter, and work out whether
+// a newer report already exists (lib/report-sanity.js headerFacts). The Yahoo earnings feed gives the
+// date of the NEWEST release — e.g. TER 2026-10-27 for Q3 — which used to be stamped onto a report
+// whose latest quarter was Q2 (asOf 2026-06-30).
+function _repResolveDates(report, feedReportedDate) {
+    const San = (typeof window !== 'undefined') ? window.ReportSanity : null;
+    if (!San || !report) return null;
+    const facts = San.headerFacts(report.asOf, [feedReportedDate, report.reportedDate]);
+    report.reportedDate = facts.published || null;
+    report._dates = facts;
+    return facts;
+}
+
+// Build the model from a chosen report and render it (shared by the first load and the refresh).
+function _repRenderReport(symbol, report, ctx) {
+    _repApplyLivePrice(report, ctx.quote);
+    const facts = _repResolveDates(report, ctx.feedDate);
+    const model = ReportsEngine.buildReport(report);
+    model.dates = facts;
+    model.refreshState = ctx.refreshState || null;
+    if (Array.isArray(model.sanity) && model.sanity.length) console.info('[reports] not comparable:', symbol, model.sanity);
+    _repCurrent = model;
+    const hasData = _repHasData(model);
+    if (model.score && model.score.value != null) _repSaveScore(symbol, { score: model.score.value, improved: model.beat && model.beat.improved });
+    else if (!hasData && _repMarket === 'il') _repSaveScore(symbol, { noData: true });
+    _repRenderDetail(model);         // a clean "no data" view is rendered when hasData is false
+    if (hasData) _repLoadAI(model);  // async SWOT + strategy only when there's something to analyze
+    if (hasData && model.market !== 'il') _repLoadSegments(model); // business segments (lazy, cached)
+    return model;
+}
+
 // ── Detail: fetch report on demand → engine → render ──
 async function openReportDetail(symbol) {
     _repView = 'detail';
@@ -1290,10 +1367,12 @@ async function openReportDetail(symbol) {
 
     try {
         // rv bumped when the report shape changes — also busts the 6h CDN cache of stale responses.
-        const [liveRes, stored, reportedDate] = await Promise.all([
-            fetch(`/api/technicals?mode=report&symbol=${encodeURIComponent(symbol)}&market=${_repMarket}&rv=6`, { headers: { Accept: 'application/json' } }).catch(() => null),
+        // rv=7: SEC quarters, cash + marketable securities, financial debt vs leases, RPO scope.
+        const [liveRes, stored, reportedDate, quote] = await Promise.all([
+            fetch(`/api/technicals?mode=report&symbol=${encodeURIComponent(symbol)}&market=${_repMarket}&rv=7`, { headers: { Accept: 'application/json' } }).catch(() => null),
             _repFetchStoredReport(symbol),
             _repFetchReportedDate(symbol),
+            _repFetchLiveQuote(symbol),
         ]);
         let liveReport = null;
         if (liveRes && liveRes.ok) { liveReport = await liveRes.json().catch(() => null); }
@@ -1314,18 +1393,24 @@ async function openReportDetail(symbol) {
         const _ym = d => String(d || '').slice(0, 7);
         let report = liveOk ? liveReport : null;
         if (stored && stored.asOf && (!report || !report.asOf || _ym(stored.asOf) > _ym(report.asOf))) report = stored;
-        // Stamp the real release date if the report blob lacks a valid one.
-        if (reportedDate && report && reportedDate >= (report.asOf || '') && (!report.reportedDate || report.reportedDate < report.asOf)) {
-            report.reportedDate = reportedDate;
+        const ctx = { quote, feedDate: reportedDate };
+        const first = _repRenderReport(symbol, report, ctx);
+        // A newer report than the quarter on screen was already published → pull a fresh copy past the
+        // CDN cache (unique rv). Re-render only if it really carries a newer quarter.
+        if (first && first.dates && first.dates.behindDate) {
+            ctx.refreshState = 'checking';
+            _repSetRefreshNote('checking');
+            const fresh = await _repFetchFreshReport(symbol);
+            if (_repView !== 'detail' || !_repCurrent || _repCurrent.symbol !== first.symbol) return; // navigated away
+            if (fresh && fresh.asOf && _ym(fresh.asOf) > _ym(report.asOf)) {
+                ctx.refreshState = 'updated';
+                _repDestroyCharts();
+                _repRenderReport(symbol, fresh, ctx);
+            } else {
+                ctx.refreshState = 'unchanged';
+                _repSetRefreshNote('unchanged');
+            }
         }
-        const model = ReportsEngine.buildReport(report);
-        _repCurrent = model;
-        const hasData = _repHasData(model);
-        if (model.score && model.score.value != null) _repSaveScore(symbol, { score: model.score.value, improved: model.beat && model.beat.improved });
-        else if (!hasData && _repMarket === 'il') _repSaveScore(symbol, { noData: true });
-        _repRenderDetail(model);         // a clean "no data" view is rendered when hasData is false
-        if (hasData) _repLoadAI(model);  // async SWOT + strategy only when there's something to analyze
-        if (hasData && model.market !== 'il') _repLoadSegments(model); // business segments (lazy, cached)
     } catch (e) {
         if (body) body.innerHTML = `<div class="adv-empty">שגיאה בטעינת הדו"ח.<br><button class="macro-back-btn" style="margin-top:12px" onclick="backToReportsList()">חזרה לרשימה</button></div>`;
     }
@@ -1418,27 +1503,62 @@ function _repFmtMoney(v, cur) {
 // (committed future-revenue backlog). Real data from SEC XBRL; shown only when the company
 // reports it (SaaS/subscription/contract firms). A rising RPO = strong forward demand.
 function _repRpoHtml(m) {
-    const r = m && m.rpo;
+    let r = m && m.rpo;
     if (!r || r.total == null) return '';
     const cur = '$';
-    const pct = (a, b) => (a != null && b != null && b !== 0) ? (a - b) / b : null;
-    const qoq = pct(r.total, r.prev);
-    const yoy = pct(r.total, r.yoy);
-    const chip = (label, v) => v == null ? '' :
-        `<span class="rep-rpo-chip ${v >= 0 ? 'pos' : 'neg'}">${label} ${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%</span>`;
-    const he = (d) => { try { return new Date(d).toLocaleDateString('he-IL'); } catch (e) { return d; } };
+    const San = window.ReportSanity;
+    const SUSPECT = 'ⓘ ערך חריג בדיווח, ייתכן שינוי הגדרה';
+    // Blob from before the server-side analysis (stored report / cached response): re-derive the
+    // date-matched bases + outlier flags from its history so it can't show a bogus % either.
+    if (r.latestSuspect === undefined && San && Array.isArray(r.history) && r.history.length > 1) {
+        const a = San.analyzeSeries(r.history);
+        if (a && a.latest && a.latest.date === r.date) {
+            const ch = (c) => c ? { value: c.value, comparable: c.comparable, reason: c.reason } : null;
+            r = { ...r, latestSuspect: !!a.latest.suspect,
+                prev: a.prev ? a.prev.val : null, prevDate: a.prev ? a.prev.date : null, prevSuspect: !!(a.prev && a.prev.suspect),
+                yoy: a.yoy ? a.yoy.val : null, yoyDate: a.yoy ? a.yoy.date : null, yoySuspect: !!(a.yoy && a.yoy.suspect),
+                qoqChange: ch(a.qoq), yoyChange: ch(a.yoyChange) };
+        }
+    }
+    // Change vs a base point. The server (lib/reports-data.js) matched the bases BY DATE and flagged
+    // outliers; older cached blobs lack those fields, so fall back to the client-side guard.
+    const change = (serverCh, base, baseSuspect) => {
+        if (r.latestSuspect || baseSuspect) return { suspect: true };
+        if (serverCh) return serverCh;
+        if (base == null) return null;
+        return San ? San.pctChange(r.total, base) : { value: (r.total - base) / Math.abs(base), comparable: true };
+    };
+    const chip = (label, c, baseDate) => {
+        if (!c) return '';
+        const ref = baseDate ? ` title="לעומת ${_repHeDate(baseDate)}"` : '';
+        if (c.suspect || c.reason === 'suspect') return `<span class="rep-rpo-chip rep-rpo-flag"${ref}>${label}: ${SUSPECT}</span>`;
+        if (!c.comparable) return c.reason && c.reason !== 'missing'
+            ? `<span class="rep-rpo-chip rep-nc" title="${_repEsc(San ? San.ncTooltip(c.reason) : '')}">${label}: ${San ? San.NC_LABEL : 'לא בר השוואה'}</span>` : '';
+        const v = c.value;
+        return `<span class="rep-rpo-chip ${v >= 0 ? 'pos' : 'neg'}"${ref}>${label} ${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%</span>`;
+    };
+    const qoq = change(r.qoqChange, r.prev, r.prevSuspect);
+    const yoy = change(r.yoyChange, r.yoy, r.yoySuspect);
+    // What the number covers, when the filing says so (read from the 10-Q/10-K itself).
+    const w12 = (typeof r.within12mPct === 'number' && r.within12mPct > 0) ? `כ-${Math.round(r.within12mPct * 100)}% צפוי להיות מוכר כהכנסה ב-12 החודשים הקרובים.` : '';
+    const scopeTxt = r.scope === 'long_contracts_only'
+        ? `החברה מדווחת רק על חוזים שמשכם המקורי מעל שנה (חוזים קצרים אינם כלולים), ולכן זה אינו כל צבר ההזמנות. ${w12}`
+        : r.scope === 'total'
+            ? `סך כל ההתחייבויות שטרם בוצעו (RPO כולל). ${w12}`
+            : '';
     return `
         <div class="rep-rpo-card">
             <div class="rep-rpo-head">
                 <span class="rep-rpo-title">צבר הזמנות חוזי — RPO</span>
-                <span class="rep-rpo-sub">עסקאות שנחתמו וטרם הוכרו כהכנסה · דיווח SEC נכון ל-${he(r.date)}</span>
+                <span class="rep-rpo-sub">עסקאות שנחתמו וטרם הוכרו כהכנסה · דיווח SEC נכון ל-${_repHeDate(r.date)}</span>
             </div>
             <div class="rep-rpo-body">
                 <div class="rep-rpo-main">
                     <span class="rep-rpo-val">${_repFmtMoney(r.total, cur)}</span>
-                    <div class="rep-rpo-chips">${chip('רבעוני', qoq)}${chip('שנתי', yoy)}</div>
+                    <div class="rep-rpo-chips">${chip('רבעוני', qoq, r.prevDate)}${chip('שנתי', yoy, r.yoyDate)}</div>
                 </div>
-                <p class="rep-rpo-note">הערך הכולל של חוזים חתומים שההכנסה מהם עדיין לא נרשמה בדוח — אינדיקטור מקדים לביקוש עתידי. עלייה = צבר מתחזק.</p>
+                ${scopeTxt ? `<p class="rep-rpo-scope">${scopeTxt.trim()}</p>` : ''}
+                <p class="rep-rpo-note">ערך החוזים החתומים שההכנסה מהם עדיין לא נרשמה בדוח — אינדיקטור מקדים לביקוש עתידי. עלייה = צבר מתחזק.</p>
             </div>
         </div>`;
 }
@@ -1462,8 +1582,9 @@ function _repCreditHtml(m) {
     const lev = (netDebt != null && ttmEbitda != null && ttmEbitda > 0) ? netDebt / ttmEbitda : null;
     if (lev == null && de == null) return '';
 
-    // Cash runway for cash-burners: cash on hand ÷ TTM free-cash-flow burn.
-    const cash = isNum(latest.cash) ? latest.cash : null;
+    // Cash runway for cash-burners: liquid resources (cash + short-term marketable securities when
+    // reported) ÷ TTM free-cash-flow burn.
+    const cash = isNum(latest.cashAndShortTermInvestments) ? latest.cashAndShortTermInvestments : (isNum(latest.cash) ? latest.cash : null);
     const ttmFcf = (ttm.length === 4 && ttm.every(r => isNum(r.fcf))) ? ttm.reduce((s, r) => s + r.fcf, 0) : null;
     const runwayYrs = (ttmFcf != null && ttmFcf < 0 && cash != null && cash > 0) ? cash / -ttmFcf : null;
 
@@ -1517,11 +1638,11 @@ function _repCreditHtml(m) {
             <div class="rep-cr-metrics">
                 ${metric('חוב נטו / EBITDA', levTxt)}
                 ${metric('יחס שוטף', cr != null ? cr.toFixed(2) : null)}
-                ${metric('חוב / הון', de != null ? de.toFixed(2) : null)}
+                ${metric('חוב / הון', latest.noFinancialDebt ? 'אין חוב פיננסי' : (de != null ? de.toFixed(2) : null))}
                 ${metric('חוב נטו', netDebt != null ? _repFmtMoney(netDebt, cur) : null)}
                 ${metric('אורך נשימה (מזומן ÷ שריפה)', runwayTxt)}
             </div>
-            <p class="rep-cr-note">הערכת איכות-אשראי המחושבת ממבנה המאזן והתזרים בדוח — מינוף, נזילות ויחס חוב/הון (המדדים שסוכנויות הדירוג משקללות). אינה דירוג רשמי של S&amp;P / Moody's.</p>
+            <p class="rep-cr-note">הערכת איכות-אשראי המחושבת ממבנה המאזן והתזרים בדוח — מינוף, נזילות ויחס חוב/הון (המדדים שסוכנויות הדירוג משקללות). החוב הוא חוב פיננסי בלבד (ללא חכירות), ומולו מזומן, שווי מזומן והשקעות לזמן קצר. אינה דירוג רשמי של S&amp;P / Moody's.</p>
         </div>`;
 }
 
@@ -1622,10 +1743,15 @@ function _repRenderDetail(m) {
         // visible table is full rather than peppered with "—".
         const hasAny = rows.some(q => q[key] != null && !(typeof q[key] === 'number' && isNaN(q[key])));
         if (!hasAny) return '';
+        const San = window.ReportSanity;
         const cells = rows.map(q => {
-            const val = fmt(q[key]);
+            const val = fmt(q[key], q);
             const d = deltaKey ? q[deltaKey] : null;
-            const dTxt = d != null ? `<span class="rep-delta ${_repDeltaClass(d)}" title="שינוי לעומת הרבעון המקביל אשתקד (YoY)">${_repFmtPct(d, true)} <span class="rep-delta-ref">אשתקד</span></span>` : '';
+            const nc = deltaKey ? q[deltaKey + 'NC'] : null;
+            // A change the sanity guard rejected (> 300% or a sign flip) → "לא בר השוואה" + why.
+            const dTxt = d != null
+                ? `<span class="rep-delta ${_repDeltaClass(d)}" title="שינוי לעומת הרבעון המקביל אשתקד (YoY)">${_repFmtPct(d, true)} <span class="rep-delta-ref">אשתקד</span></span>`
+                : (nc ? `<span class="rep-delta rep-nc" title="${_repEsc(San ? San.ncTooltip(nc, q[deltaKey + 'NCRaw']) : '')}">${San ? San.NC_LABEL : 'לא בר השוואה'}</span>` : '');
             return `<td>${val}${dTxt}</td>`;
         }).join('');
         return `<tr><td class="rep-metric-name">${label}${hint ? `<span class="rep-hint" title="${hint}">ⓘ</span>` : ''}</td>${cells}</tr>`;
@@ -1635,6 +1761,27 @@ function _repRenderDetail(m) {
     const fmP = (v) => _repFmtPct(v);
     const fmR = (v) => _repFmtRatio(v);
     const fmE = (v) => v == null || isNaN(v) ? '—' : `${cur}${v.toFixed(2)}`;
+    // Leverage cells: a company with zero bank/bond debt shows the fact, not "0.00".
+    const NO_DEBT = '<span class="rep-nodebt">אין חוב פיננסי</span>';
+    const fmDebt = (v) => v === 0 ? NO_DEBT : fmM(v);
+    const fmDE = (v, q) => (q && q.noFinancialDebt) ? NO_DEBT : fmR(v);
+    // RPO cell: flag a value the outlier check marked as suspect.
+    const fmRpo = (v, q) => v == null ? '—' : `${fmM(v)}${q && q.rpoSuspect ? ' <span class="rep-hint" title="ערך חריג בדיווח, ייתכן שינוי הגדרה">ⓘ</span>' : ''}`;
+
+    // Report-date facts (lib/report-sanity.js headerFacts, resolved in _repRenderReport).
+    const dates = m.dates || null;
+    const datesHtml = dates && dates.quarterText
+        ? `<div class="rep-head-dates"><span>${dates.quarterText}</span>${dates.publishedText ? `<span>${dates.publishedText}</span>` : ''}</div>`
+        : (m.asOf ? `<div class="rep-head-dates"><span>רבעון אחרון הסתיים ${_repHeDate(m.asOf)}</span></div>` : '');
+    const staleHtml = dates && dates.behindText
+        ? `<div class="rep-stale" role="status"><span class="rep-stale-dot" aria-hidden="true"></span><span>${dates.behindText}<span class="rep-stale-note" id="repStaleNote">${_repRefreshNoteText(m.refreshState)}</span></span></div>`
+        : '';
+    // Price + its timestamp (live quote), or the stored price clearly marked as not current.
+    const priceHtml = m.price == null ? '—'
+        : `${cur}${m.price.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+          + (m.priceLive
+              ? (m.priceAsOf ? `<span class="rep-price-asof">נכון ל-${_repHeDateTime(m.priceAsOf)}</span>` : '')
+              : `<span class="rep-price-stale">מחיר לא עדכני${m.priceAsOf ? ` · ${_repHeDateTime(m.priceAsOf)}` : ''}</span>`);
 
     // Beat badge + flags
     const beatBadge = m.beat && m.beat.improved
@@ -1667,8 +1814,10 @@ function _repRenderDetail(m) {
         <div class="rep-head">
             <div class="rep-head-id">
                 <div class="rep-head-name">${m.companyName || m.symbol}</div>
-                <div class="rep-head-sub">${m.symbol.replace(/\.TA$/, '')}${m.sector ? ' · ' + m.sector : ''}${(m.reportedDate && m.asOf && m.reportedDate >= m.asOf) ? ' · דוח אחרון פורסם: ' + _repHeDate(m.reportedDate) : (m.asOf ? ' · דוח אחרון: ' + _repHeDate(m.asOf) : '')}</div>
+                <div class="rep-head-sub">${m.symbol.replace(/\.TA$/, '')}${m.sector ? ' · ' + m.sector : ''}</div>
+                ${datesHtml}
                 <div class="rep-head-badges">${beatBadge}${m.source === 'yahoo' ? '<span class="rep-badge rep-badge-src">מקור: Yahoo</span>' : ''}</div>
+                ${staleHtml}
             </div>
             <div class="rep-score-box ${scoreCls}">
                 <div class="rep-score-num">${score.value != null ? score.value : '—'}</div>
@@ -1679,7 +1828,7 @@ function _repRenderDetail(m) {
 
         <div class="rep-keyfigs">
             ${keyFig('שווי שוק', _repFmtMoney(m.marketCap, cur))}
-            ${keyFig('מחיר', m.price != null ? `${cur}${m.price.toLocaleString('en-US')}` : '—')}
+            ${keyFig('מחיר', priceHtml)}
             ${keyFig('מכפיל רווח (P/E)', _repFmtRatio(v.peTrailing, 1))}
             ${keyFig('מכפיל הון (P/B)', _repFmtRatio(v.pb, 2))}
             ${keyFig('תשואה על ההון (ROE)', _repFmtPct(v.roeTTM))}
@@ -1751,15 +1900,20 @@ function _repRenderDetail(m) {
                 ${metricRow('רווח למניה (EPS)', fmE, 'eps', 'yoyEps')}
                 ${metricRow('הון עצמי', fmM, 'totalEquity')}
                 ${metricRow('סך התחייבויות', fmM, 'totalLiabilities')}
-                ${metricRow('חוב נטו', fmM, 'netDebt', null, 'סך החוב פחות מזומן ושווי-מזומן (ערך שלילי = עודף מזומן)')}
+                ${metricRow('מזומן ושווי מזומן', fmM, 'cash')}
+                ${metricRow('מזומן + ני"ע סחירים', fmM, 'cashAndShortTermInvestments', null, 'מזומן, שווי מזומן והשקעות לזמן קצר (ניירות ערך סחירים)')}
+                ${metricRow('השקעות לזמן ארוך', fmM, 'longTermInvestments', null, 'ניירות ערך והשקעות שמועד מימושם מעל שנה — אינם נכללים בחוב נטו')}
+                ${metricRow('חוב פיננסי', fmDebt, 'financialDebt', null, 'הלוואות, אגרות חוב ונייר ערך מסחרי — ללא התחייבויות חכירה')}
+                ${metricRow('התחייבויות חכירה', fmM, 'leaseLiabilities', null, 'התחייבויות בגין חכירות (משרדים, מתקנים) — מוצגות בנפרד מהחוב הפיננסי')}
+                ${metricRow('חוב נטו', fmM, 'netDebt', null, 'חוב פיננסי פחות מזומן, שווי מזומן והשקעות לזמן קצר (ערך שלילי = עודף מזומן)')}
                 ${metricRow('הון חוזר', fmM, 'workingCapital', null, 'נכסים שוטפים פחות התחייבויות שוטפות')}
                 ${metricRow('יחס שוטף', fmR, 'currentRatio', null, 'נכסים שוטפים / התחייבויות שוטפות')}
                 ${metricRow('תשואה על ההון (ROE)', fmP, 'roe', null, 'רווח נקי רבעוני חלקי ההון העצמי')}
-                ${metricRow('מינוף (חוב/הון)', fmR, 'debtToEquity')}
+                ${metricRow('מינוף (חוב/הון)', fmDE, 'debtToEquity', null, 'חוב פיננסי חלקי הון עצמי (ללא התחייבויות חכירה)')}
                 ${metricRow('תזרים תפעולי', fmM, 'operatingCashFlow')}
                 ${metricRow('תזרים חופשי (FCF)', fmM, 'fcf', null, 'תזרים תפעולי פחות השקעות הוניות')}
                 ${metricRow('שולי FCF', fmP, 'fcfMargin', null, 'תזרים חופשי חלקי הכנסות')}
-                ${metricRow('RPO', fmM, 'rpo', null, 'צבר הזמנות חוזי — ערך העסקאות שנחתמו וטרם הוכרו כהכנסה (דיווח SEC)')}
+                ${metricRow('RPO', fmRpo, 'rpo', null, 'צבר הזמנות חוזי — ערך העסקאות שנחתמו וטרם הוכרו כהכנסה (דיווח SEC)')}
             </tbody>
         </table>
         </div>
@@ -1801,6 +1955,24 @@ function _repHeDate(iso) {
     if (m) return `${m[3]}.${m[2]}.${m[1]}`;
     const d = new Date(iso);
     return isNaN(d) ? String(iso) : `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`;
+}
+// ISO timestamp → 'DD.MM.YYYY HH:MM' in the viewer's local time (the price's "as of").
+function _repHeDateTime(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return _repHeDate(iso);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+// Second line of the amber "data is behind" badge — what the automatic re-check found.
+function _repRefreshNoteText(state) {
+    if (state === 'checking') return 'בודק אם יש נתונים עדכניים יותר…';
+    if (state === 'unchanged') return 'נבדק שוב עכשיו: מקורות הנתונים עדיין לא כוללים את הרבעון החדש.';
+    if (state === 'updated') return 'נטען עותק עדכני, אך הוא עדיין אינו כולל את הרבעון החדש.';
+    return '';
+}
+function _repSetRefreshNote(state) {
+    const el = document.getElementById('repStaleNote');
+    if (el) el.textContent = _repRefreshNoteText(state);
 }
 function _repMedian(arr) {
     const a = arr.filter(x => x != null && isFinite(x)).sort((x, y) => x - y);
@@ -1892,9 +2064,13 @@ function _repQuarterLabel(q) {
     if (!q) return '';
     // Label by the CALENDAR period-end date, NOT the source's FISCAL period/year. Off-calendar filers
     // (e.g. NVDA — its quarter ending Jul-2026 is "fiscal Q2 2027" at FMP) otherwise show a confusing
-    // future year. Calendar quarter = by the month the period ENDED in; year = that date's year.
+    // future year. Calendar quarter = the one holding most of the period (end − 45 days).
     if (q.date && /^\d{4}-\d{2}/.test(q.date)) {
         if (q.period === 'FY') return q.date.slice(0, 4);
+        // Same rule as the header's "רבעון אחרון" (lib/report-sanity.js calendarQuarter): the calendar
+        // quarter holding most of the period, so NVDA's Aug–Oct quarter (ends Oct-25) is Q3, not Q4.
+        const cqObj = window.ReportSanity ? window.ReportSanity.calendarQuarter(q.date) : null;
+        if (cqObj) return `Q${cqObj.q} ${String(cqObj.year).slice(2)}'`;
         const yy = q.date.slice(2, 4);
         const cq = Math.ceil(parseInt(q.date.slice(5, 7), 10) / 3);
         return `Q${cq} ${yy}'`;
