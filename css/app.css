@@ -168,4 +168,5 @@ html.is-android .pa-modal-x,
 html.is-android .msheet-close,
 html.is-android .mcoll-modal-x,
 html.is-android .full-list-close-btn,
-html.is-android .fs-mob-x { display: none !important; }
+html.is-android .fs-mob-x,
+html.is-android .mux-sheet-x { display: none !important; }

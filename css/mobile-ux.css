@@ -114,3 +114,263 @@
     .mux-mob { display: inline; }
     .mux-desk { display: none; }
 }
+
+
+/* ── 3. DASHBOARD: PORTFOLIOS HIGHER UP ──────────────────────────────────────────────────────────
+   The top of the dashboard used to stretch to a full screen (min-height 100svh, space-between), so
+   the portfolios started two screens down. Now everything stacks tightly: AUM card, one low
+   scrolling row of the other figures, the folded exposure section, one filter row, then the
+   portfolios. Phone list view = compact cards that open in place (js/render.js, _muxList). */
+@media (max-width: 768px) {
+    .hero-above-fold {
+        min-height: 0;
+        justify-content: flex-start;
+    }
+
+    /* Summary: AUM full width; the other six in a single horizontally snapping row that bleeds
+       to the screen edge, so the half-visible card shows there is more to swipe. */
+    #summaryBar .summary-main {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    #summaryBar .summary-main > .stat-card:first-child {
+        min-height: 0;
+        padding: 14px 14px 12px;
+        gap: 4px;
+    }
+    #summaryBar .mux-sum-row {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x mandatory;
+        scroll-padding-inline: 10px;
+        scrollbar-width: none;
+        margin-inline: -10px;
+        padding: 0 10px 2px;
+    }
+    #summaryBar .mux-sum-row::-webkit-scrollbar { display: none; }
+    #summaryBar .mux-sum-row .stat-card {
+        flex: 0 0 148px;
+        min-height: 0;
+        padding: 10px 12px;
+        gap: 3px;
+        justify-content: flex-start;
+        scroll-snap-align: start;
+        border-radius: 14px;
+    }
+    #summaryBar .mux-sum-row .stat-card .stat-label { font-size: 12px; letter-spacing: 0; }
+    #summaryBar .mux-sum-row .stat-card .stat-value { font-size: 19px; }
+    #summaryBar .mux-sum-row .stat-card .stat-sub { font-size: 11px; line-height: 1.35; }
+
+    /* Filters: [ search .................. ] [filter button] on one row; the risk chips below in
+       one horizontally scrolling row. #filtersBar becomes layout-transparent so its children sit
+       in the row grid; the "סינונים נוספים" window opens as a bottom sheet (below). */
+    .filters-search-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 10px 8px;
+        padding: 4px 12px 6px;
+    }
+    .filters-search-row #filtersBar { display: contents; }
+    .filters-search-row .header-search-wrap {
+        grid-column: 1;
+        grid-row: 1;
+        width: auto;
+        min-width: 0;
+    }
+    /* 16px stops iOS from zooming the page when the field gets focus. */
+    .filters-search-row .header-search {
+        font-size: 16px;
+        min-height: 48px;
+        padding-block: 10px;
+    }
+    .filters-search-row #filterDrawerToggle {
+        grid-column: 2;
+        grid-row: 1;
+        position: relative;
+        width: 48px;
+        height: 48px;
+        min-height: 48px;
+        padding: 0;
+        justify-content: center;
+        border-radius: 14px;
+    }
+    .filters-search-row #filterDrawerToggle svg { width: 20px; height: 20px; }
+    /* The label stays for screen readers ("סינונים נוספים"), hidden visually. */
+    .filters-search-row #toggleFilterLabel {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+    .filters-search-row #drawerBadge {
+        position: absolute;
+        top: -5px;
+        left: -5px;
+        min-width: 18px;
+        height: 18px;
+        font-size: 11px;
+    }
+    .filters-search-row #filtersBar > .filter-group {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        display: flex;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        gap: 8px;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x proximity;
+        scrollbar-width: none;
+        margin-inline: -12px;
+        padding: 0 12px;
+        width: auto;
+    }
+    .filters-search-row #filtersBar > .filter-group::-webkit-scrollbar { display: none; }
+    .filters-search-row #filtersBar > .filter-group .filter-btn {
+        flex: 0 0 auto;
+        min-height: 44px;
+        padding: 0 16px;
+        font-size: 13px;
+        white-space: nowrap;
+        scroll-snap-align: start;
+    }
+    .filters-search-row #clearFiltersBtn {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        justify-self: start;
+        min-height: 44px;
+        font-size: 12px;
+    }
+    .filters-search-row .inline-filters-glow { display: none; }
+
+    /* "סינונים נוספים" as a bottom sheet: FX-adjusted switch on top, then asset / sector / size. */
+    .additional-filters-inline.open {
+        top: auto;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        transform: none;
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        max-height: 82vh;
+        gap: 14px;
+        padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+        border-bottom: none;
+        border-radius: 20px 20px 0 0;
+    }
+    .additional-filters-inline.open::before {
+        content: 'סינון תיקים';
+        font-size: 16px;
+        letter-spacing: 0;
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        padding: 0 0 10px 56px;
+    }
+    .mux-sheet-x {
+        position: absolute;
+        top: 14px;
+        left: 14px;
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.06);
+        color: #cbd5e1;
+        font-size: 15px;
+        cursor: pointer;
+    }
+    .additional-filters-inline.open .fx-toggle-wrap {
+        margin: 0;
+        min-height: 48px;
+    }
+    .additional-filters-inline.open .filter-group { gap: 8px; flex-wrap: wrap; }
+    .additional-filters-inline.open .filter-group label {
+        font-size: 12px;
+        font-weight: 800;
+        color: #b4bfcf;
+        margin-bottom: 0;
+    }
+    .additional-filters-inline.open .filter-btn {
+        flex: 0 0 auto;
+        min-height: 44px;
+        padding: 0 14px;
+        font-size: 13px;
+    }
+    html.day-mode .mux-sheet-x {
+        border-color: var(--border);
+        background: #e9e3d3;
+        color: var(--text-primary);
+    }
+    html.day-mode .additional-filters-inline.open .filter-group label { color: #4a4334; }
+
+    /* Portfolio cards. Donut 120px on phones (was 180). */
+    .client-card .chart-container { width: 120px; height: 120px; }
+
+    /* Phone list view: one column of compact cards. Collapsed = name, risk, then value / return /
+       P&L; tap (anywhere, or "הצג פרטים") opens the donut, holdings and chart in place. */
+    .clients-grid.mux-list {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+    .client-card.mux-cc > .card-header { order: 0; }
+    .client-card.mux-cc > .card-footer { order: 1; margin-top: 0; padding: 10px 16px 12px; }
+    .client-card.mux-cc > .card-body { order: 2; }
+    .client-card.mux-cc > .card-sparkline-section { order: 3; }
+    .client-card.mux-cc > .card-currency-bar { order: 4; }
+    .client-card.mux-cc > .card-fx-pnl { order: 5; }
+    .client-card.mux-cc > .mux-cc-full { order: 6; }
+    .client-card.mux-cc > .mux-cc-toggle { order: 7; }
+    .client-card.mux-cc:not(.mux-open) > .card-body,
+    .client-card.mux-cc:not(.mux-open) > .card-sparkline-section,
+    .client-card.mux-cc:not(.mux-open) > .card-currency-bar,
+    .client-card.mux-cc:not(.mux-open) > .card-fx-pnl,
+    .client-card.mux-cc:not(.mux-open) > .mux-cc-full {
+        display: none;
+    }
+    .client-card.mux-cc.mux-open > .card-footer { border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+    .mux-cc-full {
+        margin: 6px 16px 12px;
+        min-height: 44px;
+        border-radius: 12px;
+        border: 1px solid rgba(0, 229, 255, 0.35);
+        background: rgba(0, 229, 255, 0.08);
+        color: var(--accent-blue);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 800;
+        cursor: pointer;
+    }
+    .mux-cc-toggle {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        min-height: 44px;
+        padding: 0 16px;
+        border: 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        background: none;
+        color: #a9b6c8;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .mux-cc-toggle svg { transition: transform 0.2s ease; }
+    .client-card.mux-open .mux-cc-toggle svg { transform: rotate(180deg); }
+    .mux-cc-toggle:focus-visible,
+    .mux-cc-full:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
+    html.day-mode .mux-cc-toggle { color: #4a4334; border-top-color: var(--border); }
+    html.day-mode .client-card.mux-cc.mux-open > .card-footer { border-bottom-color: var(--border); }
+    html.day-mode .mux-cc-full { color: #0369a1; border-color: rgba(3, 105, 161, 0.4); background: rgba(3, 105, 161, 0.08); }
+}

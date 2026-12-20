@@ -159,6 +159,47 @@ function _bidiProse(html) {
 }
 if (typeof window !== 'undefined') { window._bidiNum = _bidiNum; window._bidiName = _bidiName; window._bidiProse = _bidiProse; }
 
+// ── Phone-only dashboard layout (css/mobile-ux.css). Everything below is a no-op above 768px,
+// so the desktop DOM and behaviour are exactly as before. ──
+function _muxPhone() {
+    try { return !!(window.matchMedia && window.matchMedia('(max-width: 768px)').matches); } catch (e) { return false; }
+}
+// Phone: the AUM card stays full width; the other summary cards move into one low,
+// horizontally scrolling row (a wrapper that exists only on phones).
+function _muxWrapSummary() {
+    if (!_muxPhone()) return;
+    const main = document.querySelector('#summaryBar .summary-main');
+    if (!main || main.querySelector('.mux-sum-row')) return;
+    const rest = Array.from(main.children).filter(el => el.classList.contains('stat-card')).slice(1);
+    if (!rest.length) return;
+    const row = document.createElement('div');
+    row.className = 'mux-sum-row';
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'נתוני תיקים נוספים');
+    rest.forEach(c => row.appendChild(c));
+    main.appendChild(row);
+}
+// Phone list view: each portfolio is a collapsed card; a tap opens its details in place.
+// The open set survives the periodic re-render (price refresh) so a card never snaps shut.
+const _muxOpenCards = new Set();
+function _muxToggleCard(card, id, forceOpen) {
+    if (!card) return;
+    const open = typeof forceOpen === 'boolean' ? forceOpen : !card.classList.contains('mux-open');
+    card.classList.toggle('mux-open', open);
+    if (open) _muxOpenCards.add(id); else _muxOpenCards.delete(id);
+    const t = card.querySelector('.mux-cc-toggle');
+    if (t) {
+        t.setAttribute('aria-expanded', open ? 'true' : 'false');
+        const l = t.querySelector('.mux-cc-toggle-lbl');
+        if (l) l.textContent = open ? 'הסתר פרטים' : 'הצג פרטים';
+    }
+    // The donut + sparkline were drawn while hidden (0×0) — size them now that they show.
+    if (open) requestAnimationFrame(() => card.querySelectorAll('canvas').forEach(cv => {
+        try { const ch = window.Chart && window.Chart.getChart && window.Chart.getChart(cv); if (ch) ch.resize(); } catch (e) { /* ignore */ }
+    }));
+}
+if (typeof window !== 'undefined') { window._muxPhone = _muxPhone; window._muxToggleCard = _muxToggleCard; window._muxWrapSummary = _muxWrapSummary; }
+
 function setCurrency(currency, btn) {
     _displayCurrency = currency;
     document.querySelectorAll('.currency-btn').forEach(b => b.classList.remove('active'));
@@ -636,6 +677,7 @@ function renderSummaryBar() {
                 <div class="stat-card"><span class="stat-label">תיקים פעילים</span><span class="stat-value">0</span><span class="stat-sub">0 / ${clients ? clients.length : 0}</span></div>
             </div>
         `;
+        _muxWrapSummary();
         return;
     }
 
@@ -734,6 +776,8 @@ function renderSummaryBar() {
         </div>
     `;
 
+    _muxWrapSummary();
+
     // Lazy-load realized P/L from transactions (async, updates card when ready)
     if (!hasRealized) _loadRealizedPnlAsync();
 }
@@ -744,7 +788,14 @@ function renderSummaryBar() {
 let _cardRenderKey = 0;
 
 // ── Portfolio view toggle (grid / list) ── persisted so a refresh keeps the chosen view.
-let _portfolioView = (() => { try { return localStorage.getItem('portfolio_view') === 'list' ? 'list' : 'grid'; } catch (e) { return 'grid'; } })();
+// No saved choice yet → phones start in the list view (compact cards), desktop in the grid view.
+let _portfolioView = (() => {
+    try {
+        const v = localStorage.getItem('portfolio_view');
+        if (v === 'list' || v === 'grid') return v;
+        return _muxPhone() ? 'list' : 'grid';
+    } catch (e) { return 'grid'; }
+})();
 
 // ── List-view metrics helper ──
 // REAL data: returnPct, cumulativePnl, dailyPnl, concentration, marketExposure, totalCash,
@@ -1222,11 +1273,11 @@ function setPortfolioView(mode, btn) {
     try { localStorage.setItem('portfolio_view', mode); } catch (e) { /* ignore */ }
     const grid = document.getElementById('clientsGrid');
     if (!grid) return;
-    grid.classList.toggle('list-view', mode === 'list');
+    grid.classList.toggle('list-view', mode === 'list' && !_muxPhone());
     document.querySelectorAll('#viewToggleGroup .view-toggle-btn').forEach(b => b.classList.remove('active'));
     if (btn) btn.classList.add('active');
     const sub = document.getElementById('portfolioSectionSub');
-    if (sub) sub.textContent = mode === 'list' ? 'דירוג לפי תשואה (TOP 12)' : '';
+    if (sub) sub.textContent = mode === 'list' && !_muxPhone() ? 'דירוג לפי תשואה (TOP 12)' : '';
     renderClientCards();
 }
 
@@ -1250,16 +1301,19 @@ function renderClientCards() {
     const _restoreScroll = () => { if (_sc && _scTop && Math.abs(_sc.scrollTop - _scTop) > 1) _sc.scrollTop = _scTop; };
     const grid = document.getElementById('clientsGrid');
     grid.innerHTML = '';
+    // Phone + list view → compact collapsible cards (not the desktop table).
+    const _muxList = _portfolioView === 'list' && _muxPhone();
+    grid.classList.toggle('mux-list', _muxList);
     // Restore view mode after innerHTML wipe — and sync the toggle button + subtitle to the
     // persisted view, so a page refresh keeps list/grid instead of snapping back to grid.
-    grid.classList.toggle('list-view', _portfolioView === 'list');
+    grid.classList.toggle('list-view', _portfolioView === 'list' && !_muxList);
     try {
         const gridBtn = document.getElementById('btnGridView');
         const listBtn = document.getElementById('btnListView');
         if (gridBtn) gridBtn.classList.toggle('active', _portfolioView === 'grid');
         if (listBtn) listBtn.classList.toggle('active', _portfolioView === 'list');
         const sub = document.getElementById('portfolioSectionSub');
-        if (sub) sub.textContent = _portfolioView === 'list' ? 'דירוג לפי תשואה (TOP 12)' : '';
+        if (sub) sub.textContent = _portfolioView === 'list' && !_muxList ? 'דירוג לפי תשואה (TOP 12)' : '';
     } catch (e) { /* ignore */ }
 
     // Destroy only card-level charts (doughnut + sparkline), preserve exposure/modal charts
@@ -1339,7 +1393,7 @@ function renderClientCards() {
     }
 
     // ── List view: render data-dense table instead of cards ──
-    if (_portfolioView === 'list') {
+    if (_portfolioView === 'list' && !_muxList) {
         _renderListView(filtered, grid);
         return;
     }
@@ -1347,7 +1401,13 @@ function renderClientCards() {
     filtered.forEach(client => {
         const card = document.createElement('div');
         card.className = 'client-card glass-card';
-        card.onclick = () => openModal(client.id);
+        if (_muxList) {
+            card.classList.add('mux-cc');
+            if (_muxOpenCards.has(client.id)) card.classList.add('mux-open');
+            card.onclick = () => _muxToggleCard(card, client.id);
+        } else {
+            card.onclick = () => openModal(client.id);
+        }
 
         const stockHoldings = client.holdings.filter(h => h.type === 'stock');
         const bondHoldings = client.holdings.filter(h => h.type === 'bond');
@@ -1584,6 +1644,12 @@ function renderClientCards() {
                 const sign = pnl.ils >= 0 ? '+' : '−';
                 return `<div class="card-fx-pnl" title="הרווח/הפסד בשקלים הנובע משינוי שער הדולר על אחזקות ה-USD בתיק">רווח/הפסד מהחזקת מט"ח ($): <b class="${cls}">${_bidiNum(sign + '₪' + Math.abs(Math.round(pnl.ils)).toLocaleString('en-US'))}</b></div>`;
             })()}
+            ${_muxList ? `
+            <button type="button" class="mux-cc-full" onclick="event.stopPropagation(); openModal(${client.id})">פתיחת התיק המלא</button>
+            <button type="button" class="mux-cc-toggle" aria-expanded="${_muxOpenCards.has(client.id) ? 'true' : 'false'}" onclick="event.stopPropagation(); _muxToggleCard(this.closest('.client-card'), ${client.id})">
+                <span class="mux-cc-toggle-lbl">${_muxOpenCards.has(client.id) ? 'הסתר פרטים' : 'הצג פרטים'}</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>` : ''}
         `;
 
         grid.appendChild(card);
