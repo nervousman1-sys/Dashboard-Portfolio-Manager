@@ -48,8 +48,76 @@
         }
     }
 
+    // ── One header on every screen: the screen's name on the start side, then a small
+    //    Fear & Greed chip, the bell and the avatar. Pages keep hiding the header on desktop;
+    //    on phones css/mobile-ux.css keeps it and hides the page's own title row instead. ──
+    var TITLES = {
+        dashboard: 'דאשבורד', portfolio: 'דאשבורד', reports: 'דוחות כספיים', macro: 'נתוני מאקרו',
+        technical: 'ניתוח טכני', disconews: 'חדשות', riskmodel: 'ניתוח CML/SML', bulkmgr: 'ניהול תיקים חכם',
+        stresstest: 'סימולטור תרחישים', correlation: 'מחשבון קורלציה', lhe: 'מנוע נזילות',
+        options: 'אופציות ואסטרטגיות', agent: 'סוכן AI', tradingagent: 'סוכן מסחר AI', scanneragent: 'Scanner Agent'
+    };
+    function screenTitle() {
+        var key = document.documentElement.getAttribute('data-nav') || 'dashboard';
+        if (TITLES[key]) return TITLES[key];
+        var lbl = document.querySelector('.sidebar-item[data-nav="' + key + '"] .sidebar-label');
+        return (lbl && lbl.textContent.trim()) || 'Finextium';
+    }
+    function titleIn() {
+        var header = document.querySelector('.header');
+        if (!header) return;
+        var t = document.getElementById('muxScreenTitle');
+        if (!t) {
+            t = document.createElement('h1');
+            t.id = 'muxScreenTitle';
+            t.className = 'mux-screen-title';
+            header.insertBefore(t, header.firstChild);
+        }
+        var txt = screenTitle();
+        if (t.textContent !== txt) t.textContent = txt;
+    }
+    function titleOut() {
+        var t = document.getElementById('muxScreenTitle');
+        if (t) t.remove();
+    }
+
+    // ── USD/ILS display-currency toggle lives in the "עוד" menu on phones (moved, not cloned:
+    //    setCurrency() syncs every .currency-btn, and the handlers come along). ──
+    var curHome = null;
+    function currencyIn() {
+        var tog = document.getElementById('currencyToggle');
+        var footer = document.querySelector('.sidebar .sidebar-footer');
+        if (!tog || !footer) return;
+        var row = footer.querySelector('.mux-cur-row');
+        if (!row) {
+            row = document.createElement('div');
+            row.className = 'mux-cur-row';
+            row.setAttribute('role', 'group');
+            row.setAttribute('aria-label', 'מטבע תצוגה');
+            var lbl = document.createElement('span');
+            lbl.className = 'mux-cur-lbl';
+            lbl.textContent = 'מטבע תצוגה';
+            row.appendChild(lbl);
+            var anchor = footer.querySelector('.sidebar-profile-btn');
+            footer.insertBefore(row, anchor || footer.firstChild);
+        }
+        if (tog.parentNode !== row) {
+            if (!curHome) curHome = { parent: tog.parentNode, next: tog.nextSibling };
+            row.appendChild(tog);
+        }
+    }
+    function currencyOut() {
+        var tog = document.getElementById('currencyToggle');
+        if (tog && curHome && tog.parentNode !== curHome.parent) {
+            curHome.parent.insertBefore(tog, curHome.next && curHome.next.parentNode === curHome.parent ? curHome.next : curHome.parent.firstChild);
+        }
+        var row = document.querySelector('.sidebar .mux-cur-row');
+        if (row) row.remove();
+    }
+
     function apply() {
-        if (isPhone()) sheetIn(); else sheetOut();
+        if (isPhone()) { sheetIn(); titleIn(); currencyIn(); }
+        else { sheetOut(); titleOut(); currencyOut(); }
     }
 
     // Crossing the breakpoint: put things back / move them in, and re-render the dashboard
@@ -67,6 +135,11 @@
 
     function init() {
         apply();
+        // Screen name follows navigation (sidebar.js _setActiveNav writes <html data-nav>).
+        try {
+            new MutationObserver(function () { if (isPhone()) titleIn(); })
+                .observe(document.documentElement, { attributes: true, attributeFilter: ['data-nav'] });
+        } catch (e) { /* ignore */ }
         if (MQ) {
             if (MQ.addEventListener) MQ.addEventListener('change', onChange);
             else if (MQ.addListener) MQ.addListener(onChange);

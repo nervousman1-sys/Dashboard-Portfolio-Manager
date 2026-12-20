@@ -438,3 +438,171 @@
     html.day-mode .mux-menu-item.danger { color: #b91c1c; border-color: rgba(185, 28, 28, 0.3); }
     html.day-mode .mux-menu-item.danger svg { color: currentColor; }
 }
+
+
+/* ── 5. HEADER + TICKER STRIP ────────────────────────────────────────────────────────────────────
+   One ~56px header on every screen: screen name (start), a small Fear & Greed chip, the bell and the
+   avatar. Pages hide the global header with an inline display:none (desktop behaviour); on phones it
+   stays, and each page's own title row is hidden instead (its extra controls, if any, stay).
+   The USD/ILS display toggle moves into the "עוד" menu (js/mobile-ux.js currencyIn). The dashboard
+   ticker strip becomes one 48px horizontally scrolling row with the dollar rate as its first item. */
+@media (max-width: 768px) {
+    .header {
+        display: flex !important;
+        align-items: center;
+        min-height: 56px;
+        padding: 6px 12px;
+        gap: 8px;
+    }
+    .mux-screen-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        margin: 0;
+        font-size: 17px;
+        font-weight: 900;
+        line-height: 1.2;
+        color: #f1f5f9;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .header .header-right { flex: 0 0 auto; min-width: 0; gap: 0; }
+    .header .header-left { flex: 0 0 auto; gap: 6px; }
+    .header .currency-toggle { display: none; }   /* lives in the "עוד" menu on phones */
+
+    /* Fear & Greed: a small chip — score + mood word (the 5-bar meter and source line go). */
+    .header .header-sentiment {
+        gap: 6px;
+        min-height: 36px;
+        padding: 3px 10px;
+        border-radius: 12px;
+    }
+    .header .header-sentiment .sentiment-bars,
+    .header .header-sentiment .sentiment-sub { display: none; }
+    .header .header-sentiment .sentiment-score-badge { font-size: 15px; min-width: 0; }
+    .header .header-sentiment .sentiment-label {
+        font-size: 11px;
+        line-height: 1.1;
+        letter-spacing: 0.02em;
+        max-width: 58px;
+        white-space: normal;
+    }
+
+    /* Bell + avatar: 44×44 targets. */
+    .header .header-bell-btn { width: 44px; height: 44px; border-radius: 12px; }
+    .header .header-bell-btn svg { width: 19px; height: 19px; }
+    #userArea .user-chip {
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0 5px;
+        justify-content: center;
+    }
+    #userArea .user-chip .user-chip-av { width: 32px; height: 32px; font-size: 12px; }
+
+    /* Page title rows: the global header carries the name now. Rows that held only the title go. */
+    .macro-page-header .macro-main-title { display: none; }
+    .macro-page-header:not(:has(> :not(.macro-main-title))) { display: none; }
+    .macro-page-header { padding: 6px 12px; min-height: 0; justify-content: flex-end; }
+
+    /* "עוד" menu: display-currency row. */
+    .mux-cur-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 6px 4px 10px;
+    }
+    .mux-cur-lbl { font-size: 13px; font-weight: 800; color: #cbd5e1; }
+    .mux-cur-row .currency-toggle { display: inline-flex; }
+    .mux-cur-row .currency-btn { min-width: 56px; min-height: 44px; font-size: 13px; }
+    html.day-mode .mux-cur-lbl { color: #3d372b; }
+
+    /* Ticker strip: ONE row, 48px, swipe sideways. #qwTickers becomes layout-transparent so the
+       index chips and the USD/ILS chip share the same scroller. */
+    #quickWatchBar.quick-watch-bar {
+        flex-direction: row;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 6px;
+        height: 48px;
+        min-height: 48px;
+        padding: 2px 12px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x proximity;
+        scrollbar-width: none;
+    }
+    #quickWatchBar.quick-watch-bar::-webkit-scrollbar { display: none; }
+    #quickWatchBar.quick-watch-bar::before { display: none; }
+    #quickWatchBar .qw-tickers { display: contents; }
+    #quickWatchBar .qw-ticker,
+    #quickWatchBar .qw-ticker:nth-child(n+5) {
+        display: grid;
+        grid-template-columns: auto auto;
+        grid-template-areas: "name name" "price chg";
+        align-content: center;
+        justify-content: start;
+        column-gap: 6px;
+        row-gap: 1px;
+        flex: 0 0 auto;
+        height: 42px;
+        padding: 0 10px;
+        border-radius: 10px;
+        border-bottom-width: 1px;
+        text-align: start;
+        scroll-snap-align: start;
+        overflow: visible;
+    }
+    #quickWatchBar .qw-ticker .qw-name {
+        grid-area: name;
+        font-size: 11px;
+        max-width: none;
+        opacity: 1;
+        color: #a9b6c8;
+        letter-spacing: 0;
+    }
+    #quickWatchBar .qw-price { grid-area: price; font-size: 13px; }
+    #quickWatchBar .qw-change { grid-area: chg; font-size: 11px !important; padding: 0; align-self: center; background: none; }
+    /* USD/ILS: first chip in the strip (was a full-width card of its own). */
+    #quickWatchBar .qw-fx {
+        order: -1;
+        display: grid !important;
+        grid-template-columns: auto auto;
+        grid-template-areas: "label label" "rate chg";
+        align-content: center;
+        column-gap: 6px;
+        row-gap: 1px;
+        flex: 0 0 auto;
+        width: auto;
+        height: 42px;
+        margin: 0;
+        padding: 0 10px !important;
+        border-radius: 10px;
+        box-shadow: none;
+        scroll-snap-align: start;
+    }
+    #quickWatchBar .qw-fx-label {
+        grid-area: label;
+        display: block;
+        font-size: 0 !important;   /* the 'USD/ILS' text stays for screen readers; the Hebrew name shows */
+        line-height: 1.2;
+        letter-spacing: 0;
+    }
+    #quickWatchBar .qw-fx-label::before { content: 'דולר/שקל'; font-size: 11px; font-weight: 800; color: #a9b6c8; }
+    #quickWatchBar .qw-fx-rate { grid-area: rate; font-size: 13px !important; }
+    #quickWatchBar .qw-fx-chg { grid-area: chg; font-size: 11px !important; white-space: nowrap; align-self: center; }
+    #quickWatchBar .qw-settings-btn {
+        order: 99;
+        flex: 0 0 auto;
+        align-self: center;
+        width: 44px;
+        height: 44px;
+        position: static;
+    }
+    #quickWatchBar .qw-settings-btn svg { width: 18px; height: 18px; }
+    html.day-mode #quickWatchBar .qw-ticker .qw-name,
+    html.day-mode #quickWatchBar .qw-fx-label,
+    html.day-mode #quickWatchBar .qw-fx-label::before { color: #4a4334; }
+    html.day-mode .mux-screen-title { color: var(--text-primary); }
+}
