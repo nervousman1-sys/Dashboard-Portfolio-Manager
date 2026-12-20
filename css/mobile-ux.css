@@ -453,8 +453,10 @@
         min-height: 56px;
         padding: 6px 12px;
         gap: 8px;
-        background: #0f1420;   /* solid navy: the 96% tint let scrolled text show through (phones have no blur) */
     }
+    /* Fully opaque (same deep navy as the polish layer, which used a 97% tint): scrolled
+       headings showed through. Its rule is !important, hence this one. */
+    html:not(.day-mode) .header { background: #020617 !important; }
     .mux-screen-title {
         flex: 1 1 auto;
         min-width: 0;
