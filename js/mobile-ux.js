@@ -1,9 +1,10 @@
 // ========== MOBILE UX — phone-only layout helpers (pairs with css/mobile-ux.css) ==========
 //
-// HARD ISOLATION: every function here checks the 768px phone query first and does nothing
-// on a wider screen, so the desktop DOM and behaviour stay exactly as they were. When the
-// viewport crosses the breakpoint (rotation, resize) the moved nodes go back to their
-// original place and the dashboard re-renders for the new width.
+// HARD ISOLATION: every function here checks the 768px phone query first (the "עוד" drawer:
+// 1023px, where the bottom nav opens it) and does nothing on a wider screen, so the desktop
+// DOM and behaviour stay exactly as they were. When the viewport crosses the breakpoint
+// (rotation, resize) the moved nodes go back to their original place and the dashboard
+// re-renders for the new width.
 (function () {
     'use strict';
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -115,6 +116,47 @@
         if (row) row.remove();
     }
 
+    // ── "עוד" drawer (≤1023px — wherever the bottom nav opens it): the pages under four
+    //    headings. Items are MOVED, not cloned (handlers and the active state come along);
+    //    above 1023px the original order comes back and the headings go away. ──
+    var NAV_MQ = window.matchMedia ? window.matchMedia('(max-width: 1023px)') : null;
+    function isDrawer() { return NAV_MQ ? NAV_MQ.matches : window.innerWidth <= 1023; }
+    var NAV_GROUPS = [
+        ['תיקים', ['dashboard', 'bulkmgr', 'riskmodel', 'stresstest', 'correlation', 'lhe']],
+        ['מחקר', ['reports', 'technical', 'options']],
+        ['שוק', ['disconews', 'macro']],
+        ['AI', ['agent', 'tradingagent', 'scanneragent']]
+    ];
+    var navOrig = null;   // the nav's children in their desktop order
+    function navIn() {
+        var nav = document.querySelector('.sidebar .sidebar-nav');
+        if (!nav || nav.querySelector('.mux-nav-h')) return;
+        navOrig = Array.prototype.slice.call(nav.children);
+        var listed = {};
+        NAV_GROUPS.forEach(function (g) {
+            var h = document.createElement('div');
+            h.className = 'mux-nav-h';
+            h.setAttribute('role', 'heading');
+            h.setAttribute('aria-level', '2');
+            h.textContent = g[0];
+            nav.appendChild(h);
+            g[1].forEach(function (k) {
+                listed[k] = true;
+                var it = nav.querySelector('.sidebar-item[data-nav="' + k + '"]');
+                if (it) nav.appendChild(it);
+            });
+        });
+        // A page added later but not grouped yet stays reachable at the end of the list.
+        navOrig.forEach(function (el) { if (!listed[el.getAttribute('data-nav')]) nav.appendChild(el); });
+    }
+    function navOut() {
+        var nav = document.querySelector('.sidebar .sidebar-nav');
+        if (!nav) return;
+        Array.prototype.slice.call(nav.querySelectorAll('.mux-nav-h')).forEach(function (h) { h.remove(); });
+        if (navOrig) navOrig.forEach(function (el) { nav.appendChild(el); });
+    }
+    function applyDrawer() { if (isDrawer()) navIn(); else navOut(); }
+
     function apply() {
         if (isPhone()) { sheetIn(); titleIn(); currencyIn(); }
         else { sheetOut(); titleOut(); currencyOut(); }
@@ -138,6 +180,11 @@
 
     function init() {
         apply();
+        applyDrawer();
+        if (NAV_MQ) {
+            if (NAV_MQ.addEventListener) NAV_MQ.addEventListener('change', applyDrawer);
+            else if (NAV_MQ.addListener) NAV_MQ.addListener(applyDrawer);
+        }
         // Screen name follows navigation (sidebar.js _setActiveNav writes <html data-nav>).
         try {
             new MutationObserver(function () { if (isPhone()) titleIn(); })

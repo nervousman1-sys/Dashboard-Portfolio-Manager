@@ -1060,3 +1060,62 @@
     html.day-mode .header-sentiment .sentiment-label,
     html.day-mode .dc-prox-val { filter: brightness(0.6) saturate(1.5); }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   §9 "עוד" drawer (≤1023px, where the bottom nav opens it). Pages grouped under four headings
+   (js/mobile-ux.js), ONE scroll for the whole drawer so the profile area moves with the list
+   instead of pinning 40% of the height, the brand row stays on top, and "התנתק" sits apart from
+   "מצב יום" behind a divider. Targets ≥44px.
+   ═══════════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 1023px) {
+    .sidebar {
+        overflow-y: auto;
+        overflow-x: hidden;
+        overscroll-behavior: contain;
+    }
+    .sidebar .sidebar-header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: #0d121e;
+    }
+    .sidebar .sidebar-nav {
+        flex: none;
+        overflow: visible;
+        padding: 4px 8px 12px;
+    }
+    .sidebar .sidebar-footer { margin-top: 0; }
+
+    .mux-nav-h {
+        padding: 16px 16px 6px;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        color: #8b95a7;
+    }
+    .mux-nav-h:first-child { padding-top: 8px; }
+    .sidebar .sidebar-nav .sidebar-item { min-height: 48px; padding-block: 10px; }
+
+    .sidebar .sidebar-footer .sidebar-report-btn,
+    .sidebar .sidebar-footer .sidebar-theme-btn,
+    .sidebar .sidebar-footer .sidebar-logout { min-height: 48px; }
+    .sidebar .sidebar-tz-btn { min-height: 44px; min-width: 64px; }
+    .sidebar .sidebar-footer .sidebar-logout {
+        position: relative;
+        overflow: visible;    /* the divider sits above the button */
+        margin-top: 29px;     /* 14px space · 1px line · 14px space */
+    }
+    .sidebar .sidebar-footer .sidebar-logout::before {
+        content: '';
+        position: absolute;
+        top: -15px;
+        right: 4px;
+        left: 4px;
+        height: 1px;
+        background: rgba(255, 255, 255, 0.12);
+    }
+
+    html.day-mode .sidebar .sidebar-header { background: #f3efe2; }
+    html.day-mode .mux-nav-h { color: #5d5546; }
+    html.day-mode .sidebar .sidebar-footer .sidebar-logout::before { background: var(--border); }
+}
