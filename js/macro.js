@@ -1216,9 +1216,9 @@ function _ecRender() {
                     const anId = 'ecAn_' + (rid++);
                     resultHtml = `<div class="ec-row-result ec-res-${e.sentiment}">
                         <span class="ec-rr-label ec-rr-released">📢 יצא בדיווח:</span>
-                        <b class="ec-rr-val">${_ecResVal(e.value, e.unit, e.kind)}</b>
+                        <b class="ec-rr-val">${_bidiNum(_ecResVal(e.value, e.unit, e.kind))}</b>
                         <span class="ec-res-arrow ec-res-${e.sentiment}">${arrow(e.dir)}</span>
-                        <span class="ec-rr-prev">קודם ${_ecResVal(e.previous, e.unit, e.kind)}</span>
+                        <span class="ec-rr-prev">קודם ${_bidiNum(_ecResVal(e.previous, e.unit, e.kind))}</span>
                         <span class="ec-res-badge ec-res-${e.sentiment}">${sentLabel[e.sentiment] || ''}</span>
                         <button class="ec-res-inline-btn" onclick="_ecToggleRowAnalysis('${anId}')">ניתוח קצר ›</button>
                         <div class="ec-res-analysis" id="${anId}" style="display:none">${_macroEscape(_ecAnalysis(e))}</div>
@@ -1231,9 +1231,9 @@ function _ecRender() {
                         const anId = 'ecAn_' + (rid++);
                         resultHtml = `<div class="ec-row-result ec-res-${r.sentiment}">
                             <span class="ec-rr-label">תוצאה אחרונה:</span>
-                            <b class="ec-rr-val">${_ecResVal(r.value, r.unit, r.kind)}</b>
+                            <b class="ec-rr-val">${_bidiNum(_ecResVal(r.value, r.unit, r.kind))}</b>
                             <span class="ec-res-arrow ec-res-${r.sentiment}">${arrow(r.dir)}</span>
-                            <span class="ec-rr-prev">קודם ${_ecResVal(r.previous, r.unit, r.kind)}</span>
+                            <span class="ec-rr-prev">קודם ${_bidiNum(_ecResVal(r.previous, r.unit, r.kind))}</span>
                             <span class="ec-res-badge ec-res-${r.sentiment}">${sentLabel[r.sentiment] || ''}</span>
                             <button class="ec-res-inline-btn" onclick="_ecToggleRowAnalysis('${anId}')">ניתוח קצר ›</button>
                             <div class="ec-res-analysis" id="${anId}" style="display:none">${_macroEscape(_ecAnalysis(r))}</div>
@@ -1308,7 +1308,7 @@ function _ecHistHTML() {
             const anId = 'ecPastAn_' + (aid++);
             // value · arrow · previous are ONE block so on phones it sits in a fixed slot (same place
             // on every card) while only the title length varies.
-            res = `<span class="ec-hist-nums"><b class="ec-rr-val">${_ecResVal(e.value, e.unit, e.kind)}</b><span class="ec-res-arrow ec-res-${sent}">${arrow(e.dir)}</span><span class="ec-rr-prev">קודם ${_ecResVal(e.previous, e.unit, e.kind)}</span></span>
+            res = `<span class="ec-hist-nums"><b class="ec-rr-val">${_bidiNum(_ecResVal(e.value, e.unit, e.kind))}</b><span class="ec-res-arrow ec-res-${sent}">${arrow(e.dir)}</span><span class="ec-rr-prev">קודם ${_bidiNum(_ecResVal(e.previous, e.unit, e.kind))}</span></span>
                 <span class="ec-res-badge ec-res-${sent}">${sentLabel[sent] || ''}</span>
                 <button class="ec-res-inline-btn" onclick="_ecToggleRowAnalysis('${anId}')">ניתוח קצר ›</button>
                 <div class="ec-res-analysis" id="${anId}" style="display:none">${_macroEscape(_ecAnalysis(e))}</div>`;
@@ -1918,7 +1918,7 @@ function _renderMacroAnalysis(curve) {
             ? 'שורה תחתונה: סביבה מאתגרת לנכסי סיכון — אינפלציה מואצת מגבילה את הפד; עדיפות לסלקטיביות ולנכסים דפנסיביים.'
             : 'שורה תחתונה: סביבה תומכת יחסית בנכסי סיכון, בכפוף להמשך התמתנות האינפלציה.';
         p.push(`${bottomUS}${fg && fg.compositeScore != null ? ` סנטימנט (CNN F&G): ${fg.compositeScore} — ${fg.labelHe || ''}.` : ''}`);
-        usEl.innerHTML = p.map(x => `<p>${x}</p>`).join('');
+        usEl.innerHTML = _bidiProse(p.map(x => `<p>${x}</p>`).join(''));
     }
 
     // ── Israel ──
@@ -1939,7 +1939,7 @@ function _renderMacroAnalysis(curve) {
             }
         }
         p.push('שורה תחתונה: תמונת מאקרו ישראלית חיובית — אינפלציה ביעד, ריבית יורדת ושוק עבודה הדוק; הסיכון המרכזי נותר גיאופוליטי.');
-        ilEl.innerHTML = p.map(x => `<p>${x}</p>`).join('');
+        ilEl.innerHTML = _bidiProse(p.map(x => `<p>${x}</p>`).join(''));
     }
 }
 

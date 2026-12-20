@@ -7,8 +7,10 @@
    elements, so desktop renders exactly as before. tests/test-mobile-ux-css.js enforces this.
    ═══════════════════════════════════════════════════════════════════════════════════════════════ */
 
-/* New mobile-only elements: never rendered on desktop. */
+/* New mobile-only elements: never rendered on desktop. (.mux-mob = phone-only variant of a label;
+   its desktop twin is .mux-desk, hidden on phones below.) */
 .mobile-add-fab { display: none; }
+.mux-mob { display: none; }
 
 
 /* ── 1. BOTTOM NAVIGATION ─────────────────────────────────────────────────────────────────────── */
@@ -95,4 +97,20 @@
         color: #fff;
         box-shadow: 0 6px 16px rgba(58, 50, 36, 0.28);
     }
+}
+
+
+/* ── 2. NUMBERS IN RTL ────────────────────────────────────────────────────────────────────────────
+   Values are wrapped in <span class="num"> by the renderers (_bidiNum / _bidiName / _bidiProse in
+   js/render.js): an isolated left-to-right run, so "+2.19%" never shows as "2.19%+", ".Apple Inc"
+   reads "Apple Inc." and "Q3 '26" keeps its apostrophe. Number formats are unchanged. Desktop has no
+   rule for .num, so the span is inert there. */
+@media (max-width: 768px) {
+    .num {
+        direction: ltr;
+        unicode-bidi: isolate;
+    }
+    /* Label pairs: phones show the left-to-right variant, desktop keeps its own. */
+    .mux-mob { display: inline; }
+    .mux-desk { display: none; }
 }

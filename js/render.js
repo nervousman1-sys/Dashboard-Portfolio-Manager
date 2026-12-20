@@ -134,6 +134,31 @@ function _clientDisplayValue(c) {
 }
 if (typeof window !== 'undefined') window._clientDisplayValue = _clientDisplayValue;
 
+// ── Bidi helpers (RTL) ──
+// A number / amount / ticker / English name inside Hebrew text is laid out by the RTL algorithm, which
+// puts a leading sign or a trailing period on the wrong side ("2.19%+", ".Apple Inc"). Wrapping the value
+// in <span class="num"> isolates it as left-to-right. The class is styled ONLY in css/mobile-ux.css
+// (phones, ≤768px); on desktop the span is inert, so desktop rendering is unchanged. Formats are untouched.
+const _HEB_RE = /[\u0590-\u05FF]/;
+function _bidiNum(s) {
+    if (s == null || s === '') return s;
+    return '<span class="num">' + s + '</span>';
+}
+// English names only (a Hebrew name stays in the RTL flow).
+function _bidiName(s) {
+    if (s == null || s === '' || _HEB_RE.test(String(s))) return s;
+    return '<span class="num">' + s + '</span>';
+}
+// Prose: wrap signed / currency values that sit inside Hebrew sentences ("+0.71%", "-6K", "$-2.24B").
+// Only text between tags is touched; a Hebrew prefix hyphen ("ב-19%", "ה-ECB") is left alone.
+function _bidiProse(html) {
+    if (html == null || html === '') return html;
+    return String(html).replace(/(<[^>]*>)|([^<]+)/g, (m, tag, text) => tag || text.replace(
+        /(^|[\s(:·—,|/])([+\-−][$₪€]?\d[\d,]*(?:\.\d+)?[%KMBTx]?|[$₪€][+\-−]?\d[\d,]*(?:\.\d+)?[KMBT]?%?)(?=$|[\s),.;:·—|/!?])/g,
+        (_, pre, val) => pre + '<span class="num">' + val + '</span>'));
+}
+if (typeof window !== 'undefined') { window._bidiNum = _bidiNum; window._bidiName = _bidiName; window._bidiProse = _bidiProse; }
+
 function setCurrency(currency, btn) {
     _displayCurrency = currency;
     document.querySelectorAll('.currency-btn').forEach(b => b.classList.remove('active'));
@@ -235,7 +260,7 @@ function updateRiskMiniSummary(filteredClients) {
         const ret = cb > 0 ? ((cv - cb) / cb * 100) : 0;
         const cls = ret >= 0 ? 'positive' : 'negative';
         const sgn = ret >= 0 ? '+' : '';
-        return `<span class="price-change ${cls}">${sgn}${ret.toFixed(1)}%</span>`;
+        return `<span class="price-change ${cls}">${_bidiNum(sgn + ret.toFixed(1) + '%')}</span>`;
     }
 
     el.innerHTML = `
@@ -678,12 +703,12 @@ function renderSummaryBar() {
             </div>
             <div class="stat-card">
                 <span class="stat-label">רווח / הפסד כולל</span>
-                <span class="stat-value ${profitClass === 'positive' ? 'stat-val-green' : profitClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין למחירים...</span>' : `${profitSign}${formatCurrency(Math.abs(totalProfit))}`}</span>
-                <span class="stat-sub">${globalAllStale ? '—' : `תשואה: <span class="${profitClass === 'positive' ? 'stat-val-green' : profitClass === 'negative' ? 'stat-val-red' : ''}" style="font-weight:800">${profitSign}${totalReturn.toFixed(2)}%</span>`}</span>
+                <span class="stat-value ${profitClass === 'positive' ? 'stat-val-green' : profitClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין למחירים...</span>' : _bidiNum(`${profitSign}${formatCurrency(Math.abs(totalProfit))}`)}</span>
+                <span class="stat-sub">${globalAllStale ? '—' : `תשואה: <span class="${profitClass === 'positive' ? 'stat-val-green' : profitClass === 'negative' ? 'stat-val-red' : ''}" style="font-weight:800">${_bidiNum(`${profitSign}${totalReturn.toFixed(2)}%`)}</span>`}</span>
             </div>
             <div class="stat-card">
                 <span class="stat-label">רווח / הפסד ממומש</span>
-                <span class="stat-value ${hasRealized ? (realizedPnl >= 0 ? 'stat-val-green' : 'stat-val-red') : ''}">${hasRealized ? `${realizedSign}${formatCurrency(Math.abs(realizedPnl))}` : '—'}</span>
+                <span class="stat-value ${hasRealized ? (realizedPnl >= 0 ? 'stat-val-green' : 'stat-val-red') : ''}">${hasRealized ? _bidiNum(`${realizedSign}${formatCurrency(Math.abs(realizedPnl))}`) : '—'}</span>
                 <span class="stat-sub">מתחילת שנה</span>
             </div>
             <div class="stat-card">
@@ -693,12 +718,12 @@ function renderSummaryBar() {
             </div>
             <div class="stat-card">
                 <span class="stat-label">תשואה משוקללת${_fxAdjustedReturn ? ' <span class="fx-badge">FX</span>' : ''}</span>
-                <span class="stat-value ${avgClass === 'positive' ? 'stat-val-green' : avgClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין...</span>' : `${avgSign}${avgReturn.toFixed(2)}%`}</span>
+                <span class="stat-value ${avgClass === 'positive' ? 'stat-val-green' : avgClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין...</span>' : _bidiNum(`${avgSign}${avgReturn.toFixed(2)}%`)}</span>
                 <span class="stat-sub">ממוצע משוקלל לפי הון</span>
             </div>
             <div class="stat-card">
                 <span class="stat-label">תשואה ממוצעת${_fxAdjustedReturn ? ' <span class="fx-badge">FX</span>' : ''}</span>
-                <span class="stat-value ${sAvgClass === 'positive' ? 'stat-val-green' : sAvgClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין...</span>' : `${sAvgSign}${simpleAvgReturn.toFixed(2)}%`}</span>
+                <span class="stat-value ${sAvgClass === 'positive' ? 'stat-val-green' : sAvgClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין...</span>' : _bidiNum(`${sAvgSign}${simpleAvgReturn.toFixed(2)}%`)}</span>
                 <span class="stat-sub">ממוצע פשוט של התיקים</span>
             </div>
             <div class="stat-card">
@@ -1095,14 +1120,14 @@ function _renderFullList(list) {
                     </div>
                     <div class="full-list-numbers">
                         <span class="full-list-value">${formatCurrency(_clientDisplayValue(c))}</span>
-                        <span class="full-list-ret price-change ${retClass}">${retSign}${m.returnPct.toFixed(2)}%</span>
+                        <span class="full-list-ret price-change ${retClass}">${_bidiNum(retSign + m.returnPct.toFixed(2) + '%')}</span>
                     </div>
                     <span class="full-list-expand-icon" onclick="event.stopPropagation(); _toggleFullListCard(this.parentElement)" title="הצג נתונים מהירים">&#x25BC;</span>
                 </div>
                 <div class="full-list-card-details">
                     <div class="fl-detail-grid">
-                        <div class="fl-detail-item"><span class="fl-detail-label">רווח/הפסד מצטבר</span><span class="fl-detail-val price-change ${cumClass}">${cumSign}${formatCurrency(Math.abs(m.cumulativePnl))}</span></div>
-                        <div class="fl-detail-item"><span class="fl-detail-label">רווח/הפסד יומי</span><span class="fl-detail-val price-change ${dailyClass}">${dailySign}${formatCurrency(Math.abs(m.dailyPnl))}</span></div>
+                        <div class="fl-detail-item"><span class="fl-detail-label">רווח/הפסד מצטבר</span><span class="fl-detail-val price-change ${cumClass}">${_bidiNum(cumSign + formatCurrency(Math.abs(m.cumulativePnl)))}</span></div>
+                        <div class="fl-detail-item"><span class="fl-detail-label">רווח/הפסד יומי</span><span class="fl-detail-val price-change ${dailyClass}">${_bidiNum(dailySign + formatCurrency(Math.abs(m.dailyPnl)))}</span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">ציון מודל</span><span class="fl-detail-val"><span class="pl-score-badge" style="color:${_msCol};border-color:${_msCol}">${modelScore}</span></span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">ריכוזיות</span><span class="fl-detail-val">${m.concentration.toFixed(0)}% ${m.topHolding ? '(' + m.topHolding + ')' : ''}</span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">חשיפת מניות</span><span class="fl-detail-val">${m.marketExposure}%</span></div>
@@ -1111,7 +1136,7 @@ function _renderFullList(list) {
                         <div class="fl-detail-item"><span class="fl-detail-label">נכסים בתיק</span><span class="fl-detail-val">${m.holdingsCount}</span></div>
                         ${m.hasHistory ? `
                         <div class="fl-detail-item"><span class="fl-detail-label">VaR 95%</span><span class="fl-detail-val">${formatCurrency(m.VaR)}</span></div>
-                        <div class="fl-detail-item"><span class="fl-detail-label">מקס' ירידה</span><span class="fl-detail-val price-change ${maxDDClass}">${m.maxDD}%</span></div>
+                        <div class="fl-detail-item"><span class="fl-detail-label">מקס' ירידה</span><span class="fl-detail-val price-change ${maxDDClass}">${_bidiNum(m.maxDD + '%')}</span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">יחס שארפ</span><span class="fl-detail-val">${m.sharpe}</span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">יחס סורטינו</span><span class="fl-detail-val">${m.sortino}</span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">סט"ת חודשי</span><span class="fl-detail-val">${m.stdDev}%</span></div>
@@ -1346,11 +1371,11 @@ function renderClientCards() {
                     <div class="allocation-row">
                         <span class="allocation-label">
                             <span class="allocation-dot" style="background: var(--alloc-stock)"></span>
-                            ${displayName}
+                            ${_bidiName(displayName)}
                         </span>
                         <span class="allocation-value">
                             <span class="alloc-pct">${h.allocationPct.toFixed(1)}%</span>
-                            <span class="alloc-chg price-change ${changeClass}" title="שינוי יומי (מול סגירה קודמת)">${changeSign}${change.toFixed(1)}%</span>
+                            <span class="alloc-chg price-change ${changeClass}" title="שינוי יומי (מול סגירה קודמת)">${_bidiNum(changeSign + change.toFixed(1) + '%')}</span>
                             <span class="alloc-price">${currSym}${formatPrice(h.price)}</span>
                         </span>
                     </div>`;
@@ -1368,7 +1393,7 @@ function renderClientCards() {
                     <div class="allocation-row">
                         <span class="allocation-label">
                             <span class="allocation-dot" style="background: var(--alloc-bond)"></span>
-                            ${bondLabel}
+                            ${_bidiName(bondLabel)}
                         </span>
                         <span class="allocation-value">
                             <span class="alloc-pct">${h.allocationPct.toFixed(1)}%</span>
@@ -1532,11 +1557,11 @@ function renderClientCards() {
             <div class="card-footer">
                 <div class="card-footer-stat">
                     <span class="card-footer-label">תשואה</span>
-                    <span class="card-footer-value ${returnColor}">${allPricesStale ? '<span class="stat-stale">ממתין...</span>' : `${profitSign}${returnPct.toFixed(2)}%`}</span>
+                    <span class="card-footer-value ${returnColor}">${allPricesStale ? '<span class="stat-stale">ממתין...</span>' : _bidiNum(`${profitSign}${returnPct.toFixed(2)}%`)}</span>
                 </div>
                 <div class="card-footer-stat card-footer-stat-center">
                     <span class="card-footer-label">רווח / הפסד</span>
-                    <span class="card-footer-value ${returnColor}">${allPricesStale ? '<span class="stat-stale">—</span>' : `${profitSign}${formatCurrency(Math.abs(profit))}`}</span>
+                    <span class="card-footer-value ${returnColor}">${allPricesStale ? '<span class="stat-stale">—</span>' : _bidiNum(`${profitSign}${formatCurrency(Math.abs(profit))}`)}</span>
                 </div>
                 <div class="card-footer-stat card-footer-stat-end">
                     <span class="card-footer-label">שווי תיק${_fxAdjustedReturn ? ' <span class="fx-badge">FX</span>' : ''}</span>
@@ -1544,9 +1569,9 @@ function renderClientCards() {
                 </div>
             </div>
             <div class="card-currency-bar">
-                <span class="card-cur-label">$ ${_cardUsdPct}%</span>
+                <span class="card-cur-label">${_bidiNum('$ ' + _cardUsdPct + '%')}</span>
                 <div class="card-cur-track"><div class="card-cur-fill" style="width:${_cardUsdPct}%"></div></div>
-                <span class="card-cur-label">₪ ${_cardIlsPct}%</span>
+                <span class="card-cur-label">${_bidiNum('₪ ' + _cardIlsPct + '%')}</span>
             </div>
             ${(() => {
                 // ALWAYS rendered (— when there's no USD exposure): a conditional row made
@@ -1557,7 +1582,7 @@ function renderClientCards() {
                 }
                 const cls = pnl.ils >= 0 ? 'val-positive' : 'val-negative';
                 const sign = pnl.ils >= 0 ? '+' : '−';
-                return `<div class="card-fx-pnl" title="הרווח/הפסד בשקלים הנובע משינוי שער הדולר על אחזקות ה-USD בתיק">רווח/הפסד מהחזקת מט"ח ($): <b class="${cls}">${sign}₪${Math.abs(Math.round(pnl.ils)).toLocaleString('en-US')}</b></div>`;
+                return `<div class="card-fx-pnl" title="הרווח/הפסד בשקלים הנובע משינוי שער הדולר על אחזקות ה-USD בתיק">רווח/הפסד מהחזקת מט"ח ($): <b class="${cls}">${_bidiNum(sign + '₪' + Math.abs(Math.round(pnl.ils)).toLocaleString('en-US'))}</b></div>`;
             })()}
         `;
 

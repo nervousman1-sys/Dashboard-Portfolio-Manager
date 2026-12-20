@@ -1722,7 +1722,7 @@ function _repRenderDetail(m) {
         <div class="rep-detail" dir="rtl">
             <div class="rep-detail-top"><button class="macro-back-btn" onclick="backToReportsList()">→ חזרה לרשימה</button></div>
             <div class="rep-head"><div class="rep-head-id">
-                <div class="rep-head-name">${m.companyName || m.symbol}</div>
+                <div class="rep-head-name">${_bidiName(m.companyName || m.symbol)}</div>
                 <div class="rep-head-sub">${m.symbol.replace(/\.TA$/, '')}${m.sector ? ' · ' + m.sector : ''}</div>
             </div></div>
             <div class="adv-empty">אין כרגע נתונים פיננסיים זמינים לחברה זו${il ? ' — הכיסוי למניות ת"א חלקי. החברה תוסתר מהרשימה ותחזור אוטומטית כשיהיו נתונים.' : '.'}</div>
@@ -1735,7 +1735,13 @@ function _repRenderDetail(m) {
     const score = m.score || {};
     const scoreCls = _repScoreClass(score.value);
 
-    const qHead = rows.map(q => `<th>${_repQuarterLabel(q)}</th>`).join('');
+    // Quarter header: desktop keeps its RTL-tuned label ("Q3 26'"); phones show the plain left-to-right
+    // "Q3 '26" in an isolated run (css/mobile-ux.css swaps the two spans at ≤768px).
+    const qHead = rows.map(q => {
+        const lbl = _repQuarterLabel(q);
+        const ltr = String(lbl).replace(/^(\S+) (\d\d)'$/, "$1 '$2");
+        return `<th><span class="mux-desk">${lbl}</span><span class="mux-mob num">${ltr}</span></th>`;
+    }).join('');
 
     const metricRow = (label, fmt, key, deltaKey, hint) => {
         // Skip a row entirely when the metric is empty across ALL shown quarters
@@ -1750,9 +1756,9 @@ function _repRenderDetail(m) {
             const nc = deltaKey ? q[deltaKey + 'NC'] : null;
             // A change the sanity guard rejected (> 300% or a sign flip) → "לא בר השוואה" + why.
             const dTxt = d != null
-                ? `<span class="rep-delta ${_repDeltaClass(d)}" title="שינוי לעומת הרבעון המקביל אשתקד (YoY)">${_repFmtPct(d, true)} <span class="rep-delta-ref">אשתקד</span></span>`
+                ? `<span class="rep-delta ${_repDeltaClass(d)}" title="שינוי לעומת הרבעון המקביל אשתקד (YoY)">${_bidiNum(_repFmtPct(d, true))} <span class="rep-delta-ref">אשתקד</span></span>`
                 : (nc ? `<span class="rep-delta rep-nc" title="${_repEsc(San ? San.ncTooltip(nc, q[deltaKey + 'NCRaw']) : '')}">${San ? San.NC_LABEL : 'לא בר השוואה'}</span>` : '');
-            return `<td>${val}${dTxt}</td>`;
+            return `<td>${/</.test(String(val)) ? val : _bidiNum(val)}${dTxt}</td>`;
         }).join('');
         return `<tr><td class="rep-metric-name">${label}${hint ? `<span class="rep-hint" title="${hint}">ⓘ</span>` : ''}</td>${cells}</tr>`;
     };
@@ -1813,7 +1819,7 @@ function _repRenderDetail(m) {
 
         <div class="rep-head">
             <div class="rep-head-id">
-                <div class="rep-head-name">${m.companyName || m.symbol}</div>
+                <div class="rep-head-name">${_bidiName(m.companyName || m.symbol)}</div>
                 <div class="rep-head-sub">${m.symbol.replace(/\.TA$/, '')}${m.sector ? ' · ' + m.sector : ''}</div>
                 ${datesHtml}
                 <div class="rep-head-badges">${beatBadge}${m.source === 'yahoo' ? '<span class="rep-badge rep-badge-src">מקור: Yahoo</span>' : ''}</div>
@@ -2178,7 +2184,7 @@ function _repAiCacheKey(m) { return `rep_ai_v4_${m.symbol}_${m.asOf || 'na'}`; }
 // "what we have no data on simply doesn't appear", rather than an empty heading or a placeholder.
 function _repSetAiSec(containerId, wrapperId, html) {
     const el = document.getElementById(containerId);
-    if (el) el.innerHTML = html || '';
+    if (el) el.innerHTML = (html ? _bidiProse(html) : '') || '';
     const wrap = document.getElementById(wrapperId);
     if (wrap) wrap.style.display = (html && html.trim()) ? '' : 'none';
 }
