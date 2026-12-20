@@ -594,16 +594,9 @@ function updateUserDisplay() {
         avatarEl.innerHTML = `<span style="font-size:13px;font-weight:900;color:var(--accent-blue)">${initials}</span>`;
     }
 
-    // Populate mobile bottom nav menu label with user name. An email-as-username used to
-    // render the FULL address into the 5-button bar ("finextium.qa.tester@gmail.com") and
-    // blow its layout — show only a short, human first-name-like token (≤10 chars).
+    // The bottom-nav menu button is always labelled "עוד" — the profile lives inside that menu.
     const mobileMenuLabel = document.getElementById('mobileMenuLabel');
-    if (mobileMenuLabel && user?.username) {
-        const first = String(user.username).split(/[\s@]/)[0].split(/[._-]/)[0];
-        mobileMenuLabel.textContent = (first && first.length <= 10) ? first : 'תפריט';
-    } else if (mobileMenuLabel) {
-        mobileMenuLabel.textContent = 'תפריט';
-    }
+    if (mobileMenuLabel) mobileMenuLabel.textContent = 'עוד';
 
     if (!userArea) return;
     if (user) {
