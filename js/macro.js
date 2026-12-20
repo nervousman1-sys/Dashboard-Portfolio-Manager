@@ -2,7 +2,8 @@
 //
 // DATA FLOW (layered reliability):
 //   1. VERIFIED BASELINE — hardcoded actuals from BLS/FRED/CBS/BOI (always available)
-//   2. SUPABASE          — persisted macro_data table (survives cache clears)
+//   2. SUPABASE          — persisted macro_data table (survives cache clears); READ-ONLY here —
+//                          the VPS macro-feed agent writes it (upsert_macro_data RPC)
 //   3. LOCALSTORAGE      — 6-hour TTL browser cache
 //   4. LIVE API OVERLAY  — FMP (primary) / FRED (fallback) / BOI SDMX
 //
@@ -439,7 +440,6 @@ async function _fetchUSHeadlines(forceRefresh) {
     _macroApiStatus.fmpUS = liveData ? true : 'בסיס מאומת';
     console.log(`[Macro] US merged: ${Object.keys(merged).length} indicators (baseline + ${liveData ? 'live' : 'none'})`);
     _cacheSet(_MACRO_CACHE.US_HEAD, merged);
-    _supaSaveMacroData('us', merged);
     return merged;
 }
 
@@ -683,7 +683,6 @@ async function _fetchILHeadlines(forceRefresh) {
     const count = Object.keys(merged).length;
     console.log(`[Macro] IL merged: ${count} indicators (baseline + ${Object.keys(results).length} live)`);
     _cacheSet(_MACRO_CACHE.IL_HEAD, merged);
-    _supaSaveMacroData('il', merged);
     return merged;
 }
 
@@ -776,9 +775,17 @@ function _advanceLastSeen() {
     _setLastSeenTs(newest);
 }
 
-// ========== SUPABASE MACRO PERSISTENCE ==========
-// Reads/writes verified macro data to Supabase `macro_data` table.
+// ========== SUPABASE MACRO PERSISTENCE (read-only) ==========
+// Reads the persisted indicators from the Supabase `macro_data` table.
 // Schema: id (int8, PK), country (text, UNIQUE), indicators (jsonb), updated_at (timestamptz)
+// The browser never writes this table: the VPS macro-feed agent refreshes it server-side
+// (agent-scanner/macro-feed.js → upsert_macro_data RPC). The page renders from the baseline +
+// live overlay even when the rows are missing or old.
+
+// The old client write path kept a per-country fingerprint in localStorage; drop those keys once.
+(function _macroDropLegacySaveKeys() {
+    try { ['us', 'il'].forEach(c => localStorage.removeItem('macro_saved_fp_' + c)); } catch (e) { /* storage blocked */ }
+})();
 
 async function _supaLoadMacroData() {
     if (!supabaseConnected || !supabaseClient) return null;
@@ -797,36 +804,6 @@ async function _supaLoadMacroData() {
     } catch (e) {
         console.warn('[Macro] Supabase load failed:', e.message);
         return null;
-    }
-}
-
-// Write only when the indicators actually changed (or the stored copy is >12h old). This upsert ran on
-// every macro refresh (~5 min per open tab) even with identical data — needless writes on the shared
-// free-tier database that login also depends on.
-function _macroSaveFingerprint(indicators) {
-    const s = JSON.stringify(indicators || {});
-    let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-    return s.length + ':' + h;
-}
-async function _supaSaveMacroData(country, indicators) {
-    if (!supabaseConnected || !supabaseClient) return;
-    const fpKey = 'macro_saved_fp_' + country, fp = _macroSaveFingerprint(indicators);
-    try { const prev = JSON.parse(localStorage.getItem(fpKey) || 'null'); if (prev && prev.fp === fp && Date.now() - prev.ts < 12 * 3600 * 1000) return; } catch (e) { /* no record */ }
-    try {
-        const { error } = await supabaseClient
-            .from('macro_data')
-            .upsert({
-                country,
-                indicators,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'country' });
-        if (error) console.warn('[Macro] Supabase save failed:', error.message);
-        else {
-            console.log(`[Macro] Saved ${country} indicators to Supabase`);
-            try { localStorage.setItem(fpKey, JSON.stringify({ fp, ts: Date.now() })); } catch (e) { /* full */ }
-        }
-    } catch (e) {
-        console.warn('[Macro] Supabase save error:', e.message);
     }
 }
 

@@ -70,6 +70,36 @@ If you'd rather not run a VPS, the same `runCycle()` logic can be exposed as an 
 triggered by a Vercel Cron (note: the Vercel project is currently at the Hobby 12-function cap, so a
 slot must be freed first; Hobby cron cadence is limited). Ask and I'll wire it.
 
+## Macro feed — `macro_data` refresh (macro-feed.js)
+
+Besides the news/yield-curve/calendar/`il_macro` jobs, `macro-feed.js` keeps the two rows of
+`public.macro_data` (`us`, `il`) fresh. The browser no longer writes that table; it only reads it.
+
+- **Source:** `${SITE_URL}/api/macro` (the same aggregator the browser uses), plus, for `il`, the
+  Israeli values this agent computes for `il_macro` (BOI PublicApi + CBS + FRED) on top. The rules
+  the browser used before saving (skip null/NaN, drop series older than ~a year) come from
+  `../lib/macro-hygiene.js`, **so that file must exist next to this folder on the server**
+  (`/opt/finextium/lib/macro-hygiene.js`).
+- **Write path:** RPC `upsert_macro_data(p_secret, p_country, p_indicators)` with the anon key +
+  `AGENT_WRITE_SECRET`. The function reads the expected secret from Supabase Vault (secret name
+  `agent_write_secret`), so store it there once (see `supabase/migrations/20261220_macro_data_rpc.sql`).
+  The RPC merges into the stored row: a key missing from one run keeps its last good value.
+- **When:** at startup, then every `MACRO_DATA_INTERVAL_MIN` minutes (default 60), and in `--once`.
+  It writes only when a value changed or the row is older than 12 h.
+- **Env:** `SITE_URL` is required for this job (without it the job logs why and stays off; the other
+  jobs keep running). Optional: `MACRO_DATA_INTERVAL_MIN`.
+- **Heartbeat:** `agent_status` row `macro-data` (via `upsert_agent_status`).
+- **Log line per run**, e.g.
+  `✓ macro-data · written: us (15 keys), il (13 keys) · skipped: — · failed: —` or
+  `✓ macro-data · written: — · skipped: us (unchanged, row 0.9h old), il (unchanged, row 0.9h old) · failed: —`.
+  Anything under `failed:` says why (e.g. `us (rpc: not authorized)` = secret not stored in Vault / wrong).
+
+Check without touching the database (no reads, no writes; prints the payload per country):
+
+```bash
+node macro-feed.js --once --dry-run
+```
+
 ## Notes
 - **Real data:** grounding gives live web signals; each card stores the source URLs (`sources`).
 - **No duplicates:** a sector seen in the last `DEDUP_DAYS` is skipped; recent sectors are also fed
