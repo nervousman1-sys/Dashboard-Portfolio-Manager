@@ -254,7 +254,8 @@
     document.addEventListener('click', (e) => {
         if (!MQ.matches) return;
         const tr = e.target.closest && e.target.closest('#techTable tbody tr[data-sym]');
-        if (!tr || (e.target.closest && e.target.closest('a'))) return;
+        // The row's own controls (TradingView link, alert bell) do their own thing — no sheet on top.
+        if (!tr || (e.target.closest && e.target.closest('a, button'))) return;
         openTechSheet(tr.getAttribute('data-sym'));
     });
 

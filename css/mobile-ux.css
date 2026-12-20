@@ -14,6 +14,7 @@
 /* Company-report bar, links row and table group headers (§7) — a report rendered on a phone keeps
    them if the screen is rotated past 768px; there the regular desktop controls take over. */
 .mux-rep-bar, .mux-rep-links, .mux-grp-h { display: none; }
+.mux-mtabs { display: none; }
 
 
 /* ── 1. BOTTOM NAVIGATION ─────────────────────────────────────────────────────────────────────── */
@@ -1214,4 +1215,148 @@
 }
 @media (min-width: 400px) and (max-width: 768px) {
     .mux-skel-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+
+/* ── 11. MISC ─────────────────────────────────────────────────────────────────────────────────────
+   News: the source tabs are one row that scrolls sideways. Macro: the three indicator sections
+   (ארה״ב / ישראל / עקומות תשואה), which sat at the bottom behind pop-up rows, are tabs at the top
+   (js/macro.js _muxMacroTab; "סקירה" keeps the rest of the page). Technical: the column header sticks
+   under the app header, and the bell and TradingView buttons are 44px. App: pinch-zoom is no longer
+   blocked (index.html), so iOS fields are 16px — smaller ones make iOS zoom in when focused. */
+@media (max-width: 768px) {
+    html.is-ios :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea) {
+        font-size: 16px !important;
+    }
+
+    /* News: one row, swipe for the rest; the row runs to the screen edges so a cut-off tab shows
+       there is more. */
+    #dnTabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+        gap: 8px;
+        margin: 0 -10px 14px;
+        padding: 0 10px;
+        scroll-padding-inline: 10px;
+    }
+    #dnTabs::-webkit-scrollbar { display: none; }
+    #dnTabs .dn-tab {
+        flex: 0 0 auto;
+        min-height: 44px;
+        padding: 0 16px;
+        font-size: 13px;
+        white-space: nowrap;
+    }
+
+    /* Macro tabs: a segmented bar that stays under the header while the page scrolls. */
+    #macroPage .mux-mtabs {
+        display: flex;
+        position: sticky;
+        top: 57px;
+        z-index: 20;
+        gap: 4px;
+        margin: -12px -10px 12px;
+        padding: 8px 10px;
+        background: var(--bg-primary);
+        border-bottom: 1px solid var(--border);
+    }
+    #macroPage .mux-mtab {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 44px;
+        padding: 0 8px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.03);
+        color: #cbd5e1;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 800;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+    #macroPage .mux-mtab[aria-selected="true"] {
+        color: var(--accent-blue);
+        background: rgba(0, 229, 255, 0.1);
+        border-color: rgba(0, 229, 255, 0.5);
+    }
+    html.day-mode #macroPage .mux-mtab { color: #3a3224; background: rgba(58, 50, 36, 0.04); }
+    html.day-mode #macroPage .mux-mtab[aria-selected="true"] { color: #fff; background: #0369a1; border-color: #0369a1; }
+    /* סקירה (no data-mux-mtab): everything except the three indicator sections. */
+    #macroPage:not([data-mux-mtab]) #macroTabContent > .mcoll { display: none; }
+    /* A section tab: only that section, open in place (no pop-up row). */
+    #macroPage[data-mux-mtab] .macro-content > :not(.mux-mtabs):not(#macroTabContent),
+    #macroPage[data-mux-mtab] #macroTabContent > * { display: none; }
+    #macroPage[data-mux-mtab="us"] #macroTabContent > .macro-section-us,
+    #macroPage[data-mux-mtab="il"] #macroTabContent > .macro-section-il,
+    #macroPage[data-mux-mtab="yc"] #macroTabContent > .macro-section-yc { display: block; }
+    #macroPage[data-mux-mtab] .mcoll > .mcoll-head { display: none; }
+    #macroPage[data-mux-mtab] .mcoll > .mcoll-body { display: block; }
+    /* Open in place, the section drops its own card frame (the pop-up had none) so the indicator
+       cards and curves get the full width. */
+    #macroPage[data-mux-mtab] #macroTabContent > .mcoll {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: none !important;
+    }
+    #macroPage .ec-tab { min-height: 44px; }
+
+    /* Technical: the column header sticks below the 56px header (it sat behind it at top 0). */
+    #technicalPage .tech-table thead th { top: 57px; }
+    /* Name cell: ticker + bell on one 44px line, TradingView on a second 44px line; the visible chip
+       stays small (drawn by ::before) while the link itself is the full 44px target. */
+    #technicalPage .tech-table td.risk-td-name { padding-top: 0; padding-bottom: 0; }
+    #technicalPage .tech-name-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
+    #technicalPage .tech-name-row { justify-content: flex-start; gap: 0; min-height: 44px; width: auto; }
+    #technicalPage .gold-bell-btn {
+        width: 44px;
+        height: 44px;
+        flex: 0 0 44px;
+        justify-content: center;
+        padding: 0;
+        margin: 0;
+        border-radius: 12px;
+    }
+    #technicalPage .gold-bell-btn .gb-ico { width: 18px; height: 18px; }
+    #technicalPage .tech-tv {
+        position: relative;
+        z-index: 0;
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0 8px;
+        background: none;
+        border: 0;
+    }
+    #technicalPage .tech-tv::before {
+        content: "";
+        position: absolute;
+        inset: 8px 0;
+        z-index: -1;
+        border-radius: 7px;
+        background: rgba(138, 180, 248, 0.1);
+        border: 1px solid rgba(138, 180, 248, 0.3);
+    }
+    html.day-mode #technicalPage .tech-tv { background: none; }
+    html.day-mode #technicalPage .tech-tv::before { background: rgba(3, 105, 161, 0.07); border-color: rgba(3, 105, 161, 0.4); }
+    /* The app layer adds a hit-slop around both; at 44px each it would only overlap the other one. */
+    #technicalPage .gold-bell-btn::after,
+    #technicalPage .tech-tv::after { display: none; }
+
+    /* The remaining small controls on these screens. */
+    #technicalPage .tech-mkt-btn,
+    .tech-chips .dn-tab,
+    .mrail > .mrail-btn,
+    .mrail + .mrail-btn,
+    .msheet-btn,
+    .fw-to-options,
+    .gm-detail-btn { min-height: 44px; }
+    .fw-to-options { height: auto; }
+    /* Headlines that open the article, and the news "open the original image" link. */
+    #macroPage a.gm-text { display: flex; align-items: center; min-height: 44px; }
+    .dn-att { display: inline-flex; align-items: center; min-height: 44px; margin-top: 0; }
 }

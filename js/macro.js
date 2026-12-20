@@ -1043,11 +1043,18 @@ function _renderMacroPage() {
         return;
     }
 
+    mp.removeAttribute('data-mux-mtab');   // a fresh shell starts on the "סקירה" tab (phones)
     mp.innerHTML = `
         <div class="macro-page-header">
             <h1 class="macro-main-title">אינדיקטורים כלכליים</h1>
         </div>
         <div class="macro-content">
+            <div class="mux-mtabs" role="tablist" aria-label="חלקי עמוד המאקרו">
+                <button type="button" class="mux-mtab" role="tab" data-mtab="all" aria-selected="true" onclick="_muxMacroTab(this)">סקירה</button>
+                <button type="button" class="mux-mtab" role="tab" data-mtab="us" aria-selected="false" onclick="_muxMacroTab(this)">ארה״ב</button>
+                <button type="button" class="mux-mtab" role="tab" data-mtab="il" aria-selected="false" onclick="_muxMacroTab(this)">ישראל</button>
+                <button type="button" class="mux-mtab" role="tab" data-mtab="yc" aria-selected="false" onclick="_muxMacroTab(this)">עקומות תשואה</button>
+            </div>
             <div id="fedWatchSection" class="econ-cal-section fw-section"></div>
             <div id="geoMacroSection" class="geo-macro-section"></div>
             <div id="econCalSection" class="econ-cal-section"></div>
@@ -1069,6 +1076,23 @@ function _renderMacroPage() {
     // indicators hourly so values update right after each scheduled release.
     _startMacroAutoRefresh();
 }
+
+// ── Phones: section tabs at the top of the page (css/mobile-ux.css §11) ──
+// "סקירה" shows FedWatch, the news, the calendar and the analysis; the other three each show one
+// indicator section in place, instead of the pop-up rows at the bottom. Hidden from 769px up.
+function _muxMacroTab(btn) {
+    const mp = document.getElementById('macroPage');
+    if (!mp || !btn) return;
+    const id = btn.getAttribute('data-mtab');
+    if (id === 'all') mp.removeAttribute('data-mux-mtab'); else mp.setAttribute('data-mux-mtab', id);
+    btn.parentElement.querySelectorAll('.mux-mtab').forEach(b => b.setAttribute('aria-selected', b === btn ? 'true' : 'false'));
+    window.scrollTo(0, 0);
+    // The curves may have been drawn while hidden — size them to the now-visible cards.
+    if (id === 'yc') requestAnimationFrame(() => {
+        try { Object.values(_yieldCharts).forEach(c => { if (c && typeof c.resize === 'function') c.resize(); }); } catch (e) { /* ignore */ }
+    });
+}
+if (typeof window !== 'undefined') window._muxMacroTab = _muxMacroTab;
 
 // ── Live auto-refresh while the macro page is open ──
 let _macroNewsTimer = null, _macroDataTimer = null, _macroNewsSlowTimer = null;
@@ -1596,15 +1620,15 @@ function _renderHeadlineWidget(key, data, label, unit) {
         <div class="macro-hw-card-body">
             ${prevVal !== null ? `<div class="macro-hw-col">
                 <span class="macro-hw-col-label">קודם</span>
-                <span class="macro-hw-col-value">${_macroEscape(prevVal)}</span>
+                <span class="macro-hw-col-value">${_bidiNum(_macroEscape(prevVal))}</span>
             </div>` : ''}
             ${forecastVal !== null ? `<div class="macro-hw-col">
                 <span class="macro-hw-col-label">תחזית</span>
-                <span class="macro-hw-col-value macro-hw-val-forecast">${_macroEscape(forecastVal)}</span>
+                <span class="macro-hw-col-value macro-hw-val-forecast">${_bidiNum(_macroEscape(forecastVal))}</span>
             </div>` : ''}
             <div class="macro-hw-col">
                 <span class="macro-hw-col-label">עכשיו</span>
-                <span class="macro-hw-col-value macro-hw-val-actual ${sentimentCls}">${_macroEscape(actualVal)}</span>
+                <span class="macro-hw-col-value macro-hw-val-actual ${sentimentCls}">${_bidiNum(_macroEscape(actualVal))}</span>
             </div>
         </div>
         <div class="macro-hw-card-footer">${tsStr}</div>
@@ -1687,7 +1711,7 @@ function _renderIndicatorsTab() {
 
     // ── Yield curves (US + Israel) — charts filled async by _renderYieldCurves ──
     html += `
-    <div class="macro-country-section mcoll">
+    <div class="macro-country-section macro-section-yc mcoll">
         <button class="mcoll-head" onclick="_mCollToggle(this)"><span>עקומות תשואה</span><span class="mcoll-chev">›</span></button>
         <div class="mcoll-body">
         <h2 class="macro-country-header">עקומות תשואה <span class="yield-agent-tag" id="yieldAgentTag"></span></h2>
@@ -1863,7 +1887,7 @@ function _paintYieldCurves(data) {
         const asOf = usDates['10Y'] ? new Date(usDates['10Y']).toLocaleDateString('he-IL') : '';
         usNote.innerHTML = `
             <div class="yield-sl-row"><span>אג"ח קצר (3M): <b>${short.toFixed(2)}%</b></span><span>אג"ח ארוך (10Y): <b>${long.toFixed(2)}%</b></span>
-                <span>מרווח קצר-ארוך: <b>${sp >= 0 ? '+' : ''}${sp.toFixed(2)}%</b></span>${sp210 != null ? `<span>2Y/10Y: <b>${sp210 >= 0 ? '+' : ''}${sp210.toFixed(2)}%</b></span>` : ''}</div>
+                <span>מרווח קצר-ארוך: <b>${_bidiNum((sp >= 0 ? '+' : '') + sp.toFixed(2) + '%')}</b></span>${sp210 != null ? `<span>2Y/10Y: <b>${_bidiNum((sp210 >= 0 ? '+' : '') + sp210.toFixed(2) + '%')}</b></span>` : ''}</div>
             <div>${sp < 0 ? 'עקומה הפוכה — סיגנל האטה היסטורי' : 'עקומה נורמלית — ציפיות צמיחה חיוביות'} · נתוני משרד האוצר האמריקאי (H.15), נכון ל-${asOf}, מתעדכן יומית לאחר סגירת המסחר</div>`;
     }
     const ilMap = {}, ilDates = {};
@@ -1875,7 +1899,7 @@ function _paintYieldCurves(data) {
         const d10 = ilDates['10 שנים (אג"ח ממשלתי)'] ? new Date(ilDates['10 שנים (אג"ח ממשלתי)']).toLocaleDateString('he-IL') : '';
         ilNote.innerHTML = `
             <div class="yield-sl-row"><span>קצר (ריבית בנק ישראל): <b>${boi.toFixed(2)}%</b></span><span>ארוך (אג"ח 10 שנים): <b>${il10.toFixed(2)}%</b></span>
-                <span>מרווח קצר-ארוך: <b>${sp >= 0 ? '+' : ''}${sp.toFixed(2)}%</b></span></div>
+                <span>מרווח קצר-ארוך: <b>${_bidiNum((sp >= 0 ? '+' : '') + sp.toFixed(2) + '%')}</b></span></div>
             <div>${sp >= 0 ? 'תלילות חיובית — השוק מתמחר צמיחה עם ריבית יורדת' : 'עקומה הפוכה'} · ריבית בנק ישראל רשמית ועדכנית (3.75%, מ-25.5); תשואות האג"ח — הפרסום החודשי הרשמי האחרון של ה-OECD (${d10}; מתפרסם בפיגור של כחודשיים)</div>`;
     }
 
@@ -1958,15 +1982,15 @@ function _renderCalendarCard(a) {
             <div class="macro-hw-card-body">
                 <div class="macro-hw-col">
                     <span class="macro-hw-col-label">קודם</span>
-                    <span class="macro-hw-col-value">${_macroEscape(a.previous)}</span>
+                    <span class="macro-hw-col-value">${_bidiNum(_macroEscape(a.previous))}</span>
                 </div>
                 <div class="macro-hw-col">
                     <span class="macro-hw-col-label">תחזית</span>
-                    <span class="macro-hw-col-value macro-hw-val-forecast">${_macroEscape(a.estimate)}</span>
+                    <span class="macro-hw-col-value macro-hw-val-forecast">${_bidiNum(_macroEscape(a.estimate))}</span>
                 </div>
                 <div class="macro-hw-col">
                     <span class="macro-hw-col-label">עכשיו</span>
-                    <span class="macro-hw-col-value macro-hw-val-actual">${_macroEscape(a.actual)}</span>
+                    <span class="macro-hw-col-value macro-hw-val-actual">${_bidiNum(_macroEscape(a.actual))}</span>
                 </div>
             </div>
             <div class="macro-hw-card-footer">${a.date} | ${a.time}</div>

@@ -54,8 +54,8 @@
                 if (/FinextiumApp/.test(ua)) {
                     var ios = /iPhone|iPad|iPod/.test(ua);
                     d.classList.add('is-app', ios ? 'is-ios' : 'is-android');
-                    var v = document.querySelector('meta[name=viewport]');
-                    if (v) v.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+                    // Pinch-zoom stays available in the app too (no maximum-scale / user-scalable=no);
+                    // iOS inputs are 16px on phones (css/mobile-ux.css §11) so focusing one doesn't zoom.
                 } else if (/[?&]code=/.test(location.search)) {
                     // App Google login (PKCE) that Supabase landed on the site root: pass the one-time
                     // code on to /app-auth.html (session tokens are never forwarded to the app).
