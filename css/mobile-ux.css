@@ -740,3 +740,177 @@
     html.day-mode #repBody .rep-grid > .rep-card .rep-star { color: #8a8170; border-inline-start-color: var(--border); }
     html.day-mode #repBody .rep-grid > .rep-card .rep-star.on { color: #b45309; }
 }
+
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   §7 Company report (phones). Once a stock is open, the market picker / search step aside and a
+   sticky company bar takes over: back · name + ticker · score · star. Readable key-figure grid,
+   12px table with a sticky header row and foldable groups (רווחיות open).
+   ═══════════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+    #reportsPage .risk-table-card:has(> #repBody > :is(.rep-detail, .rep-loading)) > :is(.tech-toolbar, #repWatchBar, #repIntel, .tech-foot) {
+        display: none;
+    }
+    #reportsPage .rep-detail > .rep-detail-top,
+    #reportsPage .rep-detail .rep-head-name { display: none !important; }
+
+    .mux-vh {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    /* Sticky company bar: 56px, solid, right under the 57px app header. */
+    .mux-rep-bar {
+        position: sticky;
+        top: 57px;
+        z-index: 6;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        box-sizing: border-box;
+        height: 56px;
+        margin: 0 -10px 10px;
+        padding: 0 8px;
+        background: #060b18;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .mux-rep-back,
+    .mux-rep-star {
+        flex: 0 0 44px;
+        width: 44px;
+        height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border-radius: 12px;
+        font: inherit;
+        line-height: 1;
+        cursor: pointer;
+    }
+    .mux-rep-back {
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--text-primary);
+        font-size: 20px;
+    }
+    .mux-rep-star { border: 0; background: transparent; color: #64748b; font-size: 24px; }
+    .mux-rep-star.on { color: #fbbf24; }
+    .mux-rep-id {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        line-height: 1.2;
+    }
+    .mux-rep-name {
+        font-size: 16px;
+        font-weight: 800;
+        color: var(--text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .mux-rep-tick { align-self: flex-start; font-size: 12px; font-weight: 700; color: #a3b1c6; letter-spacing: 0.02em; }
+    .mux-rep-score { flex: 0 0 auto; min-width: 40px; padding: 6px 8px; font-size: 15px; border-radius: 9px; }
+
+    /* "ניתוח טכני" · "אתר החברה" — a small row of icon chips under the name. */
+    .mux-rep-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+    .mux-rep-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 0 14px;
+        border-radius: 999px;
+        border: 1px solid rgba(0, 229, 255, 0.3);
+        background: rgba(0, 229, 255, 0.06);
+        color: #67e8f9;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    /* Head: sector / dates / badges first, then a compact score card. */
+    #reportsPage .rep-detail .rep-head { flex-direction: column; gap: 10px; }
+    #reportsPage .rep-detail .rep-head-sub { font-size: 13px; }
+    #reportsPage .rep-detail .rep-head-sub:empty { display: none; }
+    #reportsPage .rep-detail .rep-score-box { padding: 10px 16px; }
+    #reportsPage .rep-detail .rep-score-num { font-size: 36px; }
+    #reportsPage .rep-detail .rep-score-cap { font-size: 11px !important; }
+
+    /* Key figures: 2 per row (3 from 400px, below); a lone last card spans the row. */
+    #reportsPage .rep-keyfigs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    #reportsPage .rep-keyfig { padding: 10px 12px; gap: 4px; }
+    #reportsPage .rep-keyfig-label { min-height: 0; font-size: 12px; line-height: 1.3; }
+    #reportsPage .rep-keyfig-val { font-size: 16px; }
+    #reportsPage .rep-keyfig-earn .rep-keyfig-val { font-size: 14px; }
+    #reportsPage .rep-keyfig:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    #reportsPage .rep-price-asof,
+    #reportsPage .rep-price-stale,
+    #reportsPage .rep-est { font-size: 11px; }
+
+    /* Key-parameters table: fits the screen width (no sideways scroll, so the parameter column is
+       always in view); the quarter header row sticks under the company bar (57 + 56). */
+    #reportsPage .rep-detail .risk-table-scroll { overflow: visible !important; }
+    #reportsPage .rep-table th,
+    #reportsPage .rep-table td { font-size: 12px !important; padding: 9px 3px !important; }
+    #reportsPage .rep-table .rep-metric-name { width: 84px; font-size: 12px !important; padding: 9px 4px !important; }
+    #reportsPage .rep-table .rep-delta { font-size: 11px !important; }
+    #reportsPage .rep-table thead th {
+        top: 113px;
+        z-index: 4;
+        background: #0b1222;
+        color: #c2cddc;
+        box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1);
+    }
+    #reportsPage .rep-table .mux-grp-h th {
+        padding: 0 !important;
+        background: rgba(0, 229, 255, 0.05);
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .mux-grp-btn {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        min-height: 44px;
+        padding: 0 10px;
+        border: 0;
+        background: transparent;
+        color: var(--text-primary);
+        font: inherit;
+        font-size: 14px;
+        font-weight: 800;
+        text-align: start;
+        cursor: pointer;
+    }
+    .mux-grp-n { font-size: 12px; font-weight: 600; color: #a3b1c6; }
+    .mux-grp-btn .mux-chev { margin-inline-start: auto; font-size: 14px; color: #a3b1c6; transition: transform 0.2s ease; }
+    .mux-grp.mux-open .mux-chev { transform: rotate(180deg); }
+    .mux-grp:not(.mux-open) > tr:not(.mux-grp-h) { display: none; }
+
+    html.day-mode .mux-rep-bar { background: #efe9da; border-bottom-color: var(--border); }
+    html.day-mode .mux-rep-back { background: #f6f2e6; border-color: var(--border); }
+    html.day-mode .mux-rep-star { color: #8a8170; }
+    html.day-mode .mux-rep-star.on { color: #b45309; }
+    html.day-mode .mux-rep-tick,
+    html.day-mode .mux-grp-n,
+    html.day-mode .mux-grp-btn .mux-chev { color: #5c5443; }
+    html.day-mode .mux-rep-link { color: #0369a1; border-color: rgba(3, 105, 161, 0.4); background: rgba(3, 105, 161, 0.06); }
+    html.day-mode #reportsPage .rep-table thead th { background: #f6f2e6; color: #4a4334; box-shadow: 0 1px 0 var(--border); }
+    html.day-mode #reportsPage .rep-table .mux-grp-h th { background: rgba(3, 105, 161, 0.05); border-top-color: var(--border); }
+}
+@media (min-width: 400px) and (max-width: 768px) {
+    #reportsPage .rep-keyfigs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #reportsPage .rep-keyfig:last-child:nth-child(odd) { grid-column: auto; }
+    #reportsPage .rep-keyfig:last-child:nth-child(3n+1) { grid-column: 1 / -1; }
+    #reportsPage .rep-keyfig:last-child:nth-child(3n+2) { grid-column: span 2; }
+}

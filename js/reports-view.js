@@ -305,6 +305,44 @@ function _muxRepJump(i, chip) {
     // Sector groups lay out lazily (content-visibility) — settle on the exact spot once they have.
     setTimeout(() => g.scrollIntoView({ block: 'start' }), 650);
 }
+// Phone-only company report (css/mobile-ux.css §7): the key-parameters table is split into
+// foldable groups; "רווחיות" starts open and the choice is kept while the tab is open.
+const _muxRepGrpOpen = new Set(['p']);
+let _muxRepListY = 0;                  // list scroll position, restored on "back" (phones)
+// Market cap in a readable unit for display only: $4.91T instead of $4908.42B.
+function _muxFmtCap(v, cur) {
+    if (v == null || isNaN(v) || Math.abs(v) < 1e12) return _repFmtMoney(v, cur);
+    return `${v < 0 ? '-' : ''}${cur || '$'}${(Math.abs(v) / 1e12).toFixed(2)}T`;
+}
+function _muxRepGrp(btn) {
+    const tb = btn && btn.closest('tbody');
+    if (!tb) return;
+    const open = !tb.classList.contains('mux-open');
+    tb.classList.toggle('mux-open', open);
+    btn.setAttribute('aria-expanded', String(open));
+    if (open) _muxRepGrpOpen.add(tb.dataset.grp); else _muxRepGrpOpen.delete(tb.dataset.grp);
+}
+// Sticky company bar (back · name + ticker · score · star) and the small links row under it.
+function _muxRepBarHtml(m, scoreVal) {
+    const sym = m.symbol;
+    const disp = sym.replace(/\.TA$/, '');
+    const on = _repIsWatched(sym);
+    const sc = scoreVal != null
+        ? `<span class="mux-rep-score rep-card-score ${_repScoreClass(scoreVal)}"><span class="mux-vh">ציון הדו"ח </span>${scoreVal}</span>`
+        : '';
+    return `<div class="mux-rep-bar">
+            <button type="button" class="mux-rep-back" onclick="backToReportsList()" aria-label="חזרה לרשימה"><span aria-hidden="true">→</span></button>
+            <div class="mux-rep-id"><span class="mux-rep-name">${_bidiName(m.companyName || disp)}</span><span class="mux-rep-tick num">${disp}</span></div>
+            ${sc}
+            <button type="button" class="mux-rep-star${on ? ' on' : ''}" data-rep-star="${sym}" onclick="_repToggleWatch('${sym}')" aria-label="מעקב אחרי ${disp}" aria-pressed="${on}"><span aria-hidden="true">★</span></button>
+        </div>`;
+}
+function _muxRepLinksHtml(sym) {
+    return `<div class="mux-rep-links">
+            <button type="button" class="mux-rep-link" onclick="openTechnicalForTicker('${sym}')">📈 ניתוח טכני</button>
+            <button type="button" class="mux-rep-link" onclick="_repOpenWebsite('${sym}', this)">🔗 אתר החברה</button>
+        </div>`;
+}
 function _repRenderListDebounced() {
     if (_repSearchTimer) clearTimeout(_repSearchTimer);
     _repSearchTimer = setTimeout(() => { _repSearchTimer = null; _repRenderList(); }, 160);
@@ -568,7 +606,11 @@ async function _repToggleWatch(symbol) {
     if (db) { const on = _repWatch.has(symbol); db.classList.toggle('on', on); db.innerHTML = on ? '★ במעקב' : '☆ הוסף למעקב'; }
 }
 function _repRefreshStars() {
-    document.querySelectorAll('[data-rep-star]').forEach(el => el.classList.toggle('on', _repWatch.has(el.getAttribute('data-rep-star'))));
+    document.querySelectorAll('[data-rep-star]').forEach(el => {
+        const on = _repWatch.has(el.getAttribute('data-rep-star'));
+        el.classList.toggle('on', on);
+        if (el.hasAttribute('aria-pressed')) el.setAttribute('aria-pressed', String(on)); // phone report bar star
+    });
 }
 // Add several symbols to the watchlist at once under a GROUP label (e.g. a custom-ETF
 // basket from the correlation builder). Skips already-watched names. Real Supabase insert.
@@ -1422,6 +1464,12 @@ function _repRenderReport(symbol, report, ctx) {
 
 // ── Detail: fetch report on demand → engine → render ──
 async function openReportDetail(symbol) {
+    // Phones: the report opens at its top (the list toolbar is hidden there), and "back" returns
+    // to the same spot in the list.
+    if (_repPhone()) {
+        if (_repView === 'list') _muxRepListY = window.scrollY || 0;
+        window.scrollTo(0, 0);
+    }
     _repView = 'detail';
     _repDestroyCharts();
     if (typeof updateURLState === 'function') updateURLState({ view: 'reports', mkt: _repMarket, sym: symbol });
@@ -1484,6 +1532,7 @@ function backToReportsList() {
     _repDestroyCharts();
     if (typeof updateURLState === 'function') updateURLState({ view: 'reports', mkt: _repMarket, sym: null });
     _repRenderList();
+    if (_repPhone() && _muxRepListY) { const y = _muxRepListY; requestAnimationFrame(() => window.scrollTo(0, y)); }
     if (typeof _erReopenAfterReport === 'function') _erReopenAfterReport(); // reopen the earnings modal if we came from it
 }
 
@@ -1783,6 +1832,7 @@ function _repRenderDetail(m) {
         const il = m.market === 'il' || /\.TA$/.test(m.symbol || '');
         body.innerHTML = `
         <div class="rep-detail" dir="rtl">
+            ${_repPhone() ? _muxRepBarHtml(m, null) : ''}
             <div class="rep-detail-top"><button class="macro-back-btn" onclick="backToReportsList()">→ חזרה לרשימה</button></div>
             <div class="rep-head"><div class="rep-head-id">
                 <div class="rep-head-name">${_bidiName(m.companyName || m.symbol)}</div>
@@ -1797,6 +1847,7 @@ function _repRenderDetail(m) {
     const rows = m.rows.slice(0, 4); // up to 4 latest quarters in the table
     const score = m.score || {};
     const scoreCls = _repScoreClass(score.value);
+    const _ph = _repPhone();
 
     // Quarter header: desktop keeps its RTL-tuned label ("Q3 26'"); phones show the plain left-to-right
     // "Q3 '26" in an isolated run (css/mobile-ux.css swaps the two spans at ≤768px).
@@ -1826,7 +1877,7 @@ function _repRenderDetail(m) {
         return `<tr><td class="rep-metric-name">${label}${hint ? `<span class="rep-hint" title="${hint}">ⓘ</span>` : ''}</td>${cells}</tr>`;
     };
 
-    const fmM = (v) => _repFmtMoney(v, cur);
+    const fmM = (v) => _ph ? _muxFmtCap(v, cur) : _repFmtMoney(v, cur); // phones: $3.91T, not $3912.45B
     const fmP = (v) => _repFmtPct(v);
     const fmR = (v) => _repFmtRatio(v);
     const fmE = (v) => v == null || isNaN(v) ? '—' : `${cur}${v.toFixed(2)}`;
@@ -1871,8 +1922,52 @@ function _repRenderDetail(m) {
         ? kp.map(p => `<li class="rep-kp rep-kp-${p.tone}"><span class="rep-kp-dot"></span>${p.he}</li>`).join('')
         : '<li class="rep-kp rep-kp-neutral"><span class="rep-kp-dot"></span>אין מספיק נתונים להפקת נקודות מפתח.</li>';
 
+    // Key-parameters rows: [group, html]. Desktop renders them in this order as one body; phones
+    // split them into foldable groups — p רווחיות · b מאזן · c תזרים.
+    const _rowDefs = [
+        ['p', metricRow('הכנסות', fmM, 'revenue', 'yoyRevenue')],
+        ['p', metricRow('רווח גולמי', fmM, 'grossProfit')],
+        ['p', metricRow('שולי רווח גולמי', fmP, 'grossMargin', null, 'רווח גולמי כאחוז מההכנסות')],
+        ['p', metricRow('רווח תפעולי', fmM, 'operatingIncome')],
+        ['p', metricRow('שולי רווח תפעולי', fmP, 'operatingMargin', null, 'רווח תפעולי כאחוז מההכנסות')],
+        ['p', metricRow('EBITDA', fmM, 'ebitda', null, 'רווח לפני ריבית, מס, פחת והפחתות — רווחיות תפעולית-תזרימית')],
+        ['p', metricRow('שולי EBITDA', fmP, 'ebitdaMargin', null, 'EBITDA כאחוז מההכנסות')],
+        ['p', metricRow('רווח נקי', fmM, 'netIncome', 'yoyNetIncome')],
+        ['p', metricRow('שולי רווח נקי', fmP, 'netMargin', null, 'רווח נקי כאחוז מההכנסות')],
+        ['p', metricRow('רווח למניה (EPS)', fmE, 'eps', 'yoyEps')],
+        ['b', metricRow('הון עצמי', fmM, 'totalEquity')],
+        ['b', metricRow('סך התחייבויות', fmM, 'totalLiabilities')],
+        ['b', metricRow('מזומן ושווי מזומן', fmM, 'cash')],
+        ['b', metricRow('מזומן + ני"ע סחירים', fmM, 'cashAndShortTermInvestments', null, 'מזומן, שווי מזומן והשקעות לזמן קצר (ניירות ערך סחירים)')],
+        ['b', metricRow('השקעות לזמן ארוך', fmM, 'longTermInvestments', null, 'ניירות ערך והשקעות שמועד מימושם מעל שנה — אינם נכללים בחוב נטו')],
+        ['b', metricRow('חוב פיננסי', fmDebt, 'financialDebt', null, 'הלוואות, אגרות חוב ונייר ערך מסחרי — ללא התחייבויות חכירה')],
+        ['b', metricRow('התחייבויות חכירה', fmM, 'leaseLiabilities', null, 'התחייבויות בגין חכירות (משרדים, מתקנים) — מוצגות בנפרד מהחוב הפיננסי')],
+        ['b', metricRow('חוב נטו', fmM, 'netDebt', null, 'חוב פיננסי פחות מזומן, שווי מזומן והשקעות לזמן קצר (ערך שלילי = עודף מזומן)')],
+        ['b', metricRow('הון חוזר', fmM, 'workingCapital', null, 'נכסים שוטפים פחות התחייבויות שוטפות')],
+        ['b', metricRow('יחס שוטף', fmR, 'currentRatio', null, 'נכסים שוטפים / התחייבויות שוטפות')],
+        ['p', metricRow('תשואה על ההון (ROE)', fmP, 'roe', null, 'רווח נקי רבעוני חלקי ההון העצמי')],
+        ['b', metricRow('מינוף (חוב/הון)', fmDE, 'debtToEquity', null, 'חוב פיננסי חלקי הון עצמי (ללא התחייבויות חכירה)')],
+        ['c', metricRow('תזרים תפעולי', fmM, 'operatingCashFlow')],
+        ['c', metricRow('תזרים חופשי (FCF)', fmM, 'fcf', null, 'תזרים תפעולי פחות השקעות הוניות')],
+        ['c', metricRow('שולי FCF', fmP, 'fcfMargin', null, 'תזרים חופשי חלקי הכנסות')],
+        ['c', metricRow('RPO', fmRpo, 'rpo', null, 'צבר הזמנות חוזי — ערך העסקאות שנחתמו וטרם הוכרו כהכנסה (דיווח SEC)')],
+    ];
+    const _GRP_T = { p: 'רווחיות', b: 'מאזן', c: 'תזרים' };
+    const tableBody = !_ph
+        ? `<tbody>${_rowDefs.map(r => r[1]).join('')}</tbody>`
+        : ['p', 'b', 'c'].map(g => {
+            const rs = _rowDefs.filter(r => r[0] === g && r[1]).map(r => r[1]);
+            if (!rs.length) return '';
+            const open = _muxRepGrpOpen.has(g);
+            return `<tbody class="mux-grp${open ? ' mux-open' : ''}" data-grp="${g}">
+                <tr class="mux-grp-h"><th colspan="${rows.length + 1}" scope="rowgroup"><button type="button" class="mux-grp-btn" aria-expanded="${open}" onclick="_muxRepGrp(this)"><span class="mux-grp-t">${_GRP_T[g]}</span><span class="mux-grp-n">${rs.length} פרמטרים</span><span class="mux-chev" aria-hidden="true">▾</span></button></th></tr>
+                ${rs.join('')}
+            </tbody>`;
+        }).join('');
+
     body.innerHTML = `
     <div class="rep-detail" dir="rtl">
+        ${_ph ? _muxRepBarHtml(m, score.value) + _muxRepLinksHtml(m.symbol) : ''}
         <div class="rep-detail-top">
             <button class="macro-back-btn" onclick="backToReportsList()">→ חזרה לרשימה</button>
             <button class="rep-watch-btn ${_repIsWatched(m.symbol) ? 'on' : ''}" id="repWatchDetailBtn" onclick="_repToggleWatch('${m.symbol}')">${_repIsWatched(m.symbol) ? '★ במעקב' : '☆ הוסף למעקב'}</button>
@@ -1883,7 +1978,7 @@ function _repRenderDetail(m) {
         <div class="rep-head">
             <div class="rep-head-id">
                 <div class="rep-head-name">${_bidiName(m.companyName || m.symbol)}</div>
-                <div class="rep-head-sub">${m.symbol.replace(/\.TA$/, '')}${m.sector ? ' · ' + m.sector : ''}</div>
+                <div class="rep-head-sub">${_ph ? (m.sector || '') : m.symbol.replace(/\.TA$/, '') + (m.sector ? ' · ' + m.sector : '')}</div>
                 ${datesHtml}
                 <div class="rep-head-badges">${beatBadge}${m.source === 'yahoo' ? '<span class="rep-badge rep-badge-src">מקור: Yahoo</span>' : ''}</div>
                 ${staleHtml}
@@ -1896,7 +1991,7 @@ function _repRenderDetail(m) {
         </div>
 
         <div class="rep-keyfigs">
-            ${keyFig('שווי שוק', _repFmtMoney(m.marketCap, cur))}
+            ${keyFig('שווי שוק', _ph ? _muxFmtCap(m.marketCap, cur) : _repFmtMoney(m.marketCap, cur))}
             ${keyFig('מחיר', priceHtml)}
             ${keyFig('מכפיל רווח (P/E)', _repFmtRatio(v.peTrailing, 1))}
             ${keyFig('מכפיל הון (P/B)', _repFmtRatio(v.pb, 2))}
@@ -1956,34 +2051,7 @@ function _repRenderDetail(m) {
         <div class="risk-table-scroll">
         <table class="risk-table rep-table">
             <thead><tr><th class="rep-metric-name">פרמטר</th>${qHead}</tr></thead>
-            <tbody>
-                ${metricRow('הכנסות', fmM, 'revenue', 'yoyRevenue')}
-                ${metricRow('רווח גולמי', fmM, 'grossProfit')}
-                ${metricRow('שולי רווח גולמי', fmP, 'grossMargin', null, 'רווח גולמי כאחוז מההכנסות')}
-                ${metricRow('רווח תפעולי', fmM, 'operatingIncome')}
-                ${metricRow('שולי רווח תפעולי', fmP, 'operatingMargin', null, 'רווח תפעולי כאחוז מההכנסות')}
-                ${metricRow('EBITDA', fmM, 'ebitda', null, 'רווח לפני ריבית, מס, פחת והפחתות — רווחיות תפעולית-תזרימית')}
-                ${metricRow('שולי EBITDA', fmP, 'ebitdaMargin', null, 'EBITDA כאחוז מההכנסות')}
-                ${metricRow('רווח נקי', fmM, 'netIncome', 'yoyNetIncome')}
-                ${metricRow('שולי רווח נקי', fmP, 'netMargin', null, 'רווח נקי כאחוז מההכנסות')}
-                ${metricRow('רווח למניה (EPS)', fmE, 'eps', 'yoyEps')}
-                ${metricRow('הון עצמי', fmM, 'totalEquity')}
-                ${metricRow('סך התחייבויות', fmM, 'totalLiabilities')}
-                ${metricRow('מזומן ושווי מזומן', fmM, 'cash')}
-                ${metricRow('מזומן + ני"ע סחירים', fmM, 'cashAndShortTermInvestments', null, 'מזומן, שווי מזומן והשקעות לזמן קצר (ניירות ערך סחירים)')}
-                ${metricRow('השקעות לזמן ארוך', fmM, 'longTermInvestments', null, 'ניירות ערך והשקעות שמועד מימושם מעל שנה — אינם נכללים בחוב נטו')}
-                ${metricRow('חוב פיננסי', fmDebt, 'financialDebt', null, 'הלוואות, אגרות חוב ונייר ערך מסחרי — ללא התחייבויות חכירה')}
-                ${metricRow('התחייבויות חכירה', fmM, 'leaseLiabilities', null, 'התחייבויות בגין חכירות (משרדים, מתקנים) — מוצגות בנפרד מהחוב הפיננסי')}
-                ${metricRow('חוב נטו', fmM, 'netDebt', null, 'חוב פיננסי פחות מזומן, שווי מזומן והשקעות לזמן קצר (ערך שלילי = עודף מזומן)')}
-                ${metricRow('הון חוזר', fmM, 'workingCapital', null, 'נכסים שוטפים פחות התחייבויות שוטפות')}
-                ${metricRow('יחס שוטף', fmR, 'currentRatio', null, 'נכסים שוטפים / התחייבויות שוטפות')}
-                ${metricRow('תשואה על ההון (ROE)', fmP, 'roe', null, 'רווח נקי רבעוני חלקי ההון העצמי')}
-                ${metricRow('מינוף (חוב/הון)', fmDE, 'debtToEquity', null, 'חוב פיננסי חלקי הון עצמי (ללא התחייבויות חכירה)')}
-                ${metricRow('תזרים תפעולי', fmM, 'operatingCashFlow')}
-                ${metricRow('תזרים חופשי (FCF)', fmM, 'fcf', null, 'תזרים תפעולי פחות השקעות הוניות')}
-                ${metricRow('שולי FCF', fmP, 'fcfMargin', null, 'תזרים חופשי חלקי הכנסות')}
-                ${metricRow('RPO', fmRpo, 'rpo', null, 'צבר הזמנות חוזי — ערך העסקאות שנחתמו וטרם הוכרו כהכנסה (דיווח SEC)')}
-            </tbody>
+            ${tableBody}
         </table>
         </div>
         <div class="rep-table-legend">▲▼ האחוז הירוק/אדום (ליד הכנסות, רווח נקי ו-EPS) = שינוי לעומת הרבעון המקביל אשתקד (YoY) · שולי הרווח (גולמי, תפעולי, EBITDA, נקי, FCF) ו-ROE הם ערך הרבעון עצמו — לא שינוי.</div>
