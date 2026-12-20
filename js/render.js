@@ -198,7 +198,41 @@ function _muxToggleCard(card, id, forceOpen) {
         try { const ch = window.Chart && window.Chart.getChart && window.Chart.getChart(cv); if (ch) ch.resize(); } catch (e) { /* ignore */ }
     }));
 }
-if (typeof window !== 'undefined') { window._muxPhone = _muxPhone; window._muxToggleCard = _muxToggleCard; window._muxWrapSummary = _muxWrapSummary; }
+// Phone "⋯" on a portfolio card: the less-used actions (תרשים / גרף ביצועים / מחק תיק) in a bottom
+// sheet. Delete opens the existing confirmation (with the portfolio's name) — same flow as desktop.
+function _muxCardMenu(id) {
+    const c = (typeof clients !== 'undefined' && clients) ? clients.find(x => x.id === id) : null;
+    if (!c || typeof window._openMobileSheet !== 'function') return;
+    const ic = {
+        chart: '<path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/>',
+        perf: '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/>',
+        del: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>'
+    };
+    const item = (act, label, icon, cls) => `<button type="button" class="mux-menu-item${cls ? ' ' + cls : ''}" data-act="${act}">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>
+        <span>${label}</span></button>`;
+    window._openMobileSheet(c.name, `<div class="mux-menu" role="menu">
+        ${item('chart', 'תרשים', ic.chart)}${item('perf', 'גרף ביצועים', ic.perf)}${item('delete', 'מחק תיק', ic.del, 'danger')}</div>`);
+    const menu = document.querySelector('#mobileSheetWrap .mux-menu');
+    if (!menu) return;
+    menu.addEventListener('click', (ev) => {
+        const b = ev.target.closest('.mux-menu-item');
+        if (!b) return;
+        const closeBtn = document.querySelector('#mobileSheetWrap .msheet-close');
+        if (closeBtn) closeBtn.click();
+        const act = b.dataset.act;
+        if (act === 'perf') { if (typeof openFullscreenChart === 'function') openFullscreenChart(id); }
+        else if (act === 'delete') { if (typeof openMgmtModal === 'function') openMgmtModal('deleteClient', clients.find(x => x.id === id)); }
+        else if (act === 'chart') {
+            const card = document.querySelector(`#clientsGrid .client-card[data-cid="${id}"]`);
+            if (!card) return;
+            if (card.classList.contains('mux-cc')) _muxToggleCard(card, id, true);
+            const cc = card.querySelector('.chart-container') || card;
+            setTimeout(() => cc.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+        }
+    });
+}
+if (typeof window !== 'undefined') { window._muxPhone = _muxPhone; window._muxToggleCard = _muxToggleCard; window._muxWrapSummary = _muxWrapSummary; window._muxCardMenu = _muxCardMenu; }
 
 function setCurrency(currency, btn) {
     _displayCurrency = currency;
@@ -1302,7 +1336,8 @@ function renderClientCards() {
     const grid = document.getElementById('clientsGrid');
     grid.innerHTML = '';
     // Phone + list view → compact collapsible cards (not the desktop table).
-    const _muxList = _portfolioView === 'list' && _muxPhone();
+    const _muxPh = _muxPhone();
+    const _muxList = _portfolioView === 'list' && _muxPh;
     grid.classList.toggle('mux-list', _muxList);
     // Restore view mode after innerHTML wipe — and sync the toggle button + subtitle to the
     // persisted view, so a page refresh keeps list/grid instead of snapping back to grid.
@@ -1401,6 +1436,7 @@ function renderClientCards() {
     filtered.forEach(client => {
         const card = document.createElement('div');
         card.className = 'client-card glass-card';
+        if (_muxPh) card.dataset.cid = client.id;
         if (_muxList) {
             card.classList.add('mux-cc');
             if (_muxOpenCards.has(client.id)) card.classList.add('mux-open');
@@ -1583,7 +1619,10 @@ function renderClientCards() {
                             </button>
                             <button class="card-action-btn delete" onclick="event.stopPropagation(); openMgmtModal('deleteClient', clients.find(c=>c.id===${client.id}))" title="מחק תיק">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
-                            </button>
+                            </button>${_muxPh ? `
+                            <button type="button" class="card-action-btn mux-more" onclick="event.stopPropagation(); _muxCardMenu(${client.id})" aria-label="פעולות נוספות" aria-haspopup="dialog" title="פעולות נוספות">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+                            </button>` : ''}
                         </div>
                     </div>
                 </div>

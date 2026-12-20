@@ -374,3 +374,67 @@
     html.day-mode .client-card.mux-cc.mux-open > .card-footer { border-bottom-color: var(--border); }
     html.day-mode .mux-cc-full { color: #0369a1; border-color: rgba(3, 105, 161, 0.4); background: rgba(3, 105, 161, 0.08); }
 }
+
+
+/* ── 4. PORTFOLIO CARD ACTIONS ───────────────────────────────────────────────────────────────────
+   Phones have no hover, so the desktop "show actions on hover" row was invisible (opacity 0) yet
+   still tappable. Now: "הפקד מזומן" and "ערוך תיק" always visible at 44×44; "מחק תיק", "תרשים" and
+   "גרף ביצועים" live in the "⋯" menu (a bottom sheet, js/render.js _muxCardMenu). Delete still
+   goes through the existing confirmation that names the portfolio. */
+@media (max-width: 768px) {
+    .client-card .card-header { align-items: flex-start; gap: 8px; }
+    .client-card .card-header-start { flex: 1 1 auto; min-width: 0; }
+    .client-card .card-header-start .client-name { overflow-wrap: anywhere; }
+    .client-card .card-header-end { flex: 0 0 auto; }
+    .client-card .card-view-toggle,
+    .client-card .card-action-btn.delete { display: none; }
+    .client-card .card-actions {
+        opacity: 1;
+        gap: 6px;
+    }
+    .client-card .card-action-btn {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.04);
+        color: #cbd5e1;
+    }
+    .client-card .card-action-btn.deposit { color: var(--accent-green); }
+    .client-card .card-action-btn svg { width: 18px; height: 18px; }
+    /* Real 44px now — drop the invisible hit-slop so neighbours don't overlap. */
+    .client-card .card-action-btn::after { inset: 0; }
+    .client-card .card-action-btn:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+    /* Chart period chips (1M / 3M / 1Y / All) inside an opened card: real 44px targets. */
+    .client-card .time-range-btn { min-height: 44px; min-width: 44px; }
+
+    /* "⋯" menu inside the shared bottom sheet. */
+    .mux-menu { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 4px; }
+    .mux-menu-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 52px;
+        padding: 0 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.04);
+        color: #e2e8f0;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 700;
+        text-align: start;
+        cursor: pointer;
+    }
+    .mux-menu-item svg { flex: 0 0 auto; color: #94a3b8; }
+    .mux-menu-item.danger { color: #fca5a5; border-color: rgba(239, 68, 68, 0.28); }
+    .mux-menu-item.danger svg { color: currentColor; }
+    .mux-menu-item:active { transform: scale(0.98); }
+    .mux-menu-item:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+    html.day-mode .mux-menu-item { background: #f6f2e6; border-color: var(--border); color: var(--text-primary); }
+    html.day-mode .mux-menu-item svg { color: #6b6250; }
+    html.day-mode .mux-menu-item.danger { color: #b91c1c; border-color: rgba(185, 28, 28, 0.3); }
+    html.day-mode .mux-menu-item.danger svg { color: currentColor; }
+}
