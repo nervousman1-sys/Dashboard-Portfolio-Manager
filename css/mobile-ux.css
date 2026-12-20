@@ -917,3 +917,146 @@
     #reportsPage .rep-keyfig:last-child:nth-child(3n+1) { grid-column: 1 / -1; }
     #reportsPage .rep-keyfig:last-child:nth-child(3n+2) { grid-column: span 2; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   §8 Text size & contrast (phones). Secondary labels ≥11px, running text ≥12px; muted text gets a
+   lighter navy-grey (≥5:1 on every dark surface; day mode keeps its own ≥5.4:1 ink). Driven by a
+   whole-page scan of every screen at 360px — each selector below was measured under the floor.
+   ═══════════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+    :root { --text-muted: #8b95a7; }
+
+    /* Dashboard + portfolio cards */
+    .risk-inline-label,
+    .risk-inline-count,
+    .risk-inline-item .price-change { font-size: 11px; }
+    .risk-inline-sep { font-size: 11px; color: var(--text-muted); }
+    .card-footer-label { font-size: 11px; letter-spacing: 0.02em; color: #a3acbb; }
+    .client-card .time-range-btn:not(.active) { color: #a3acbb; }
+    .card-cur-label { font-size: 11px; }
+    .alloc-group-label { font-size: 11px !important; }
+    .card-fx-pnl { font-size: 12px; }
+
+    /* Reports list / company report */
+    .rep-card-beat { font-size: 11px; }
+    .rep-score-cap, .rep-cr-mlabel { font-size: 11px !important; }
+    .rep-cr-note { font-size: 12px; }
+
+    /* Technical + news */
+    #technicalPage .tech-tv { font-size: 11px; }
+    .tech-chips .dn-tab .dn-tab-n { font-size: 11px !important; }
+    .tech-foot { font-size: 11px; }
+    .dn-att { font-size: 12px; }
+
+    /* Macro: news tags, economic calendar */
+    .gm-tag,
+    .ec-res-badge,
+    .ec-soon,
+    .ec-recv { font-size: 11px; }
+
+    /* CML/SML (riskmodel) */
+    .risk-ref-label { font-size: 11px !important; opacity: 1; color: var(--text-secondary); }
+    .adv-score-den,
+    .adv-cand-gf,
+    .adv-cand-sector,
+    .adv-cand-add { font-size: 11px; opacity: 1; }   /* was revealed on hover only — no hover on touch */
+    .adv-cands-hint { font-size: 12px; }
+
+    /* Stress test */
+    .dc-prox-val small,
+    .dc-live-tag { font-size: 11px; }
+    .st-scn-title { font-size: 13px; }
+    .st-scn-desc { font-size: 12px; opacity: 1; }
+    .st-pf-meta,
+    .st-bl-lbl,
+    .st-bl-item { font-size: 12px; }
+
+    /* Liquidity engine */
+    .lhe-tm-ghead { font-size: 11px !important; }
+    .lhe-tm-name,
+    .lhe-tm-val { font-size: 11px !important; }
+    .lhe-ml-arr,
+    .lhe-flow-val small,
+    .lhe-cond-arrow,
+    .lhe-flow-sub,
+    .lhe-leg,
+    .lhe-sens-beta,
+    .lhe-thesis-chip,
+    .lhe-score { font-size: 11px; }
+    .lhe-score-bad { color: #ff8080; }
+    .lhe-sens-reason,
+    .lhe-cond,
+    .lhe-card-name,
+    .lhe-status-sub,
+    .lhe-status-note,
+    .lhe-flow-lbl,
+    .lhe-map-sub,
+    .lhe-sens-legend,
+    .lhe-sens-meta,
+    .lhe-regime,
+    .lhe-gauge-delta,
+    .lhe-refresh { font-size: 12px; }
+
+    /* Correlation, options, AI trading agent */
+    .corr-note,
+    .oh-safety,
+    .ta-example { font-size: 12px; }
+
+    /* Filter bottom sheet (§3): one solid surface per theme — it stayed near-black in day mode. */
+    .additional-filters-inline.open {
+        background: #111a2c;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+    html.day-mode .additional-filters-inline.open {
+        background: #f3efe2;
+        border-color: var(--border);
+        box-shadow: 0 -12px 40px rgba(58, 50, 36, 0.22);
+    }
+
+    /* Day mode: the same accent hues one step deeper, so coloured text reads on cream (≥4.5:1). */
+    html.day-mode {
+        --accent-red: #b91c1c;
+        --risk-high: #b91c1c;
+        --accent-orange: #92400e;
+        --risk-medium: #92400e;
+        --accent-yellow: #854d0e;
+        --accent-green: #065f46;
+        --risk-low: #065f46;
+    }
+    html.day-mode .client-card .time-range-btn:not(.active) { color: #675f50; }
+    html.day-mode .rep-score-good { color: #065f46; }
+    html.day-mode .lhe-score-bad { color: #b91c1c; }
+    html.day-mode .lhe-ml-up { color: #065f46; }
+    html.day-mode .lhe-ml-down { color: #b91c1c; }
+    html.day-mode .lhe-leg.lhe-leg { color: #fff !important; }   /* white on the coloured legend bars */
+    html.day-mode .oh-iv-fair { color: #475569; }
+    html.day-mode .oh-iv-cheap { color: #065f46; }
+    html.day-mode .user-chip-av { color: #fff; }
+    html.day-mode .msheet-btn,
+    html.day-mode .rep-peers-chev,
+    html.day-mode .sidebar-clock,
+    html.day-mode .adv-cand-add,
+    html.day-mode .dn-tab.active,
+    html.day-mode .ta-broker-add { color: #075985; }
+    html.day-mode .tech-mkt-btn.active { color: #155e75; }
+    html.day-mode .sa-status-note,
+    html.day-mode .st-bl-lbl,
+    html.day-mode .tech-chips .dn-tab .dn-tab-n { color: #075985; }
+    html.day-mode .fw-delta.fw-down,
+    html.day-mode .fw-regime-tag,
+    html.day-mode .ec-past-date,
+    html.day-mode .rep-peers-btn { color: #155e75; }
+    html.day-mode .fw-delta.fw-up,
+    html.day-mode .tech-mid,
+    html.day-mode .oh-earn-in { color: #92400e; }
+    html.day-mode .ta-safety b { color: #7a5600; }
+    html.day-mode .reco-gf, html.day-mode .adv-cand-gf { color: #075985 !important; }   /* main.css day rule is !important */
+    html.day-mode .dc-live-tag { color: #065f46 !important; }   /* main.css day rule is !important */
+    html.day-mode .ec-tab.active { background: #0369a1; border-color: #0369a1; }
+    /* Colours painted inline by JS (sentiment chip, crisis-proximity scores) → darkened like the
+       other day-mode chips (risk-rec, rep-cr-grade already use this filter). */
+    html.day-mode .header-sentiment .sentiment-score-badge,
+    html.day-mode .header-sentiment .sentiment-label,
+    html.day-mode .dc-prox-val { filter: brightness(0.6) saturate(1.5); }
+}
