@@ -1123,3 +1123,95 @@
     html.day-mode .mux-nav-h { color: #5d5546; }
     html.day-mode .sidebar .sidebar-footer .sidebar-logout::before { background: var(--border); }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   §10 Loading states (phones): calm pulsing placeholders shaped like what is coming —
+   dashboard summary + portfolio cards, the reports list, a company report (with its bar, so
+   "back" works while it loads) and the macro panels. A portfolio load that ends without data
+   shows a clear message + reload instead of a spinner that could stay up for good.
+   ═══════════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+    @keyframes mux-skel-pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.45; }
+    }
+    .mux-skel {
+        display: block;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.07);
+        animation: mux-skel-pulse 1.4s ease-in-out infinite;
+    }
+    html.day-mode .mux-skel { background: rgba(58, 50, 36, 0.09); }
+
+    /* Dashboard */
+    .summary-main.mux-skel-on .stat-value,
+    .summary-main.mux-skel-on .stat-sub {
+        color: transparent !important;
+        -webkit-text-fill-color: transparent;
+        text-shadow: none;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.07);
+        animation: mux-skel-pulse 1.4s ease-in-out infinite;
+    }
+    html.day-mode .summary-main.mux-skel-on .stat-value,
+    html.day-mode .summary-main.mux-skel-on .stat-sub { background: rgba(58, 50, 36, 0.09); }
+    .mux-skel-cards { display: flex; flex-direction: column; gap: 12px; grid-column: 1 / -1; }
+    .mux-skel-card {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 12px;
+        padding: 16px;
+        border-radius: 18px;
+        border: 1px solid var(--border);
+        background: var(--bg-card);
+    }
+    .mux-skel-t { height: 18px; width: 60%; }
+    .mux-skel-chip { height: 22px; width: 52px; border-radius: 999px; }
+    .mux-skel-stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .mux-skel-stats .mux-skel { height: 34px; }
+    .mux-load-fail { grid-column: 1 / -1; text-align: center; }
+    .mux-load-fail h3 { font-size: 16px; margin-bottom: 8px; }
+    .mux-load-fail p { font-size: 13px; line-height: 1.6; color: var(--text-secondary); margin: 0 auto 16px; max-width: 320px; }
+    .mux-load-fail .onboard-cta { min-height: 48px; padding: 0 24px; }
+
+    /* Reports list */
+    .mux-skel-head { height: 22px; width: 45%; margin: 8px 0 12px; }
+    .mux-skel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .mux-skel-rcard { height: 64px; border-radius: 12px; }
+
+    /* Company report */
+    #repBody > .rep-loading.mux-rep-skel { display: block; padding: 0; }
+    .mux-skel-links { display: flex; gap: 8px; margin-bottom: 14px; }
+    .mux-skel-links .mux-skel { height: 44px; width: 120px; border-radius: 999px; }
+    .mux-skel-line { height: 16px; width: 70%; margin-bottom: 12px; }
+    .mux-skel-score { height: 64px; margin-bottom: 14px; border-radius: 18px; }
+    .mux-skel-figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 20px; }
+    .mux-skel-figs .mux-skel { height: 70px; border-radius: 12px; }
+    .mux-skel-rows { display: flex; flex-direction: column; gap: 8px; }
+    .mux-skel-rows .mux-skel { height: 36px; border-radius: 8px; }
+
+    /* Macro: the sized "טוען…" panels (calendar, news, refresh) become placeholder rows; the
+       text stays for screen readers. */
+    #macroPage .macro-loading {
+        color: transparent;
+        border-radius: 14px;
+        background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.07) 0 72px, transparent 72px 84px);
+        animation: mux-skel-pulse 1.4s ease-in-out infinite;
+    }
+    #macroPage .macro-loading:not([style*="min-height"]) { min-height: 420px; }
+    #macroPage .macro-loading .spinner { display: none; }
+    #macroPage .macro-loading * { color: transparent !important; }
+    html.day-mode #macroPage .macro-loading {
+        background: repeating-linear-gradient(to bottom, rgba(58, 50, 36, 0.09) 0 72px, transparent 72px 84px);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .mux-skel,
+        .summary-main.mux-skel-on .stat-value,
+        .summary-main.mux-skel-on .stat-sub,
+        #macroPage .macro-loading { animation: none; }
+    }
+}
+@media (min-width: 400px) and (max-width: 768px) {
+    .mux-skel-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

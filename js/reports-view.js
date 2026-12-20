@@ -189,7 +189,7 @@ function _repRenderShell() {
                 </div>
                 <div id="repWatchBar" class="rep-intel"${(() => { try { return localStorage.getItem('rep_watch_has') === '1' ? ' style="min-height:40px"' : ''; } catch (e) { return ''; } })()}></div>
                 <div id="repIntel" class="rep-intel"></div>
-                <div id="repBody"><div class="adv-empty">טוען רשימת חברות…</div></div>
+                <div id="repBody">${_repPhone() ? _muxRepListSkel() : '<div class="adv-empty">טוען רשימת חברות…</div>'}</div>
                 <div class="tech-foot">דו"ח נמשך בלחיצה על חברה · היסטוריה של עד 8 רבעונים · נתונים מתעדכנים אוטומטית מהדוח האחרון שהוגש · ציון 0–100 משוקלל מרווחיות, צמיחה, איתנות, תזרים ומומנטום</div>
             </div>
         </div>
@@ -309,6 +309,7 @@ function _muxRepJump(i, chip) {
 // foldable groups; "רווחיות" starts open and the choice is kept while the tab is open.
 const _muxRepGrpOpen = new Set(['p']);
 let _muxRepListY = 0;                  // list scroll position, restored on "back" (phones)
+let _muxRepOpenSeq = 0;                // latest openReportDetail call — an older one must not render
 // Market cap in a readable unit for display only: $4.91T instead of $4908.42B.
 function _muxFmtCap(v, cur) {
     if (v == null || isNaN(v) || Math.abs(v) < 1e12) return _repFmtMoney(v, cur);
@@ -337,6 +338,27 @@ function _muxRepBarHtml(m, scoreVal) {
             <button type="button" class="mux-rep-star${on ? ' on' : ''}" data-rep-star="${sym}" onclick="_repToggleWatch('${sym}')" aria-label="מעקב אחרי ${disp}" aria-pressed="${on}"><span aria-hidden="true">★</span></button>
         </div>`;
 }
+// Loading placeholders (css/mobile-ux.css §10). The report one already carries the company bar,
+// so "back" works while it loads (the list toolbar is hidden on phones once a report opens).
+function _muxRepListSkel() {
+    return '<div class="mux-skel-list" role="status"><span class="mux-vh">טוען רשימת חברות…</span>'
+        + '<span class="mux-skel mux-skel-head"></span><div class="mux-skel-grid">'
+        + '<span class="mux-skel mux-skel-rcard"></span>'.repeat(8) + '</div></div>';
+}
+function _muxRepLoadingHtml(symbol) {
+    const disp = symbol.replace(/\.TA$/, '');
+    const n = (k, cls) => ('<span class="mux-skel' + (cls ? ' ' + cls : '') + '"></span>').repeat(k);
+    return `<div class="rep-loading mux-rep-skel" role="status">
+        <div class="mux-rep-bar">
+            <button type="button" class="mux-rep-back" onclick="backToReportsList()" aria-label="חזרה לרשימה"><span aria-hidden="true">→</span></button>
+            <div class="mux-rep-id"><span class="mux-rep-name num">${disp}</span><span class="mux-vh">טוען דו"ח…</span></div>
+        </div>
+        <div class="mux-skel-links">${n(2)}</div>
+        ${n(1, 'mux-skel-line')}${n(1, 'mux-skel-score')}
+        <div class="mux-skel-figs">${n(6)}</div>
+        <div class="mux-skel-rows">${n(7)}</div>
+    </div>`;
+}
 function _muxRepLinksHtml(sym) {
     return `<div class="mux-rep-links">
             <button type="button" class="mux-rep-link" onclick="openTechnicalForTicker('${sym}')">📈 ניתוח טכני</button>
@@ -354,7 +376,7 @@ function _repRenderList() {
     const body = document.getElementById('repBody');
     const uni = _repUniverse[_repMarket];
     if (!body) return;
-    if (!uni) { body.innerHTML = '<div class="adv-empty">טוען רשימת חברות…</div>'; return; }
+    if (!uni) { body.innerHTML = _repPhone() ? _muxRepListSkel() : '<div class="adv-empty">טוען רשימת חברות…</div>'; return; }
 
     _repSyncSupabaseReports(_repMarket); // pull the 24/7 reports-agent's fresh scores (once per market)
     const scores = _repScoreCache();
@@ -1471,10 +1493,12 @@ async function openReportDetail(symbol) {
         window.scrollTo(0, 0);
     }
     _repView = 'detail';
+    const _seq = ++_muxRepOpenSeq;
     _repDestroyCharts();
     if (typeof updateURLState === 'function') updateURLState({ view: 'reports', mkt: _repMarket, sym: symbol });
     const body = document.getElementById('repBody');
-    if (body) body.innerHTML = `<div class="rep-loading"><div class="rep-spinner"></div><span>טוען דו"ח עבור ${symbol.replace(/\.TA$/, '')}…</span></div>`;
+    if (body) body.innerHTML = _repPhone() ? _muxRepLoadingHtml(symbol)
+        : `<div class="rep-loading"><div class="rep-spinner"></div><span>טוען דו"ח עבור ${symbol.replace(/\.TA$/, '')}…</span></div>`;
 
     try {
         // rv bumped when the report shape changes — also busts the 6h CDN cache of stale responses.
@@ -1485,6 +1509,8 @@ async function openReportDetail(symbol) {
             _repFetchReportedDate(symbol),
             _repFetchLiveQuote(symbol),
         ]);
+        // Phones: "back" (or another company) was tapped while this report loaded — keep that screen.
+        if (_repPhone() && (_repView !== 'detail' || _seq !== _muxRepOpenSeq)) return;
         let liveReport = null;
         if (liveRes && liveRes.ok) { liveReport = await liveRes.json().catch(() => null); }
         const liveOk = liveReport && Array.isArray(liveReport.quarters) && liveReport.quarters.length;

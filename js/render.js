@@ -164,6 +164,17 @@ if (typeof window !== 'undefined') { window._bidiNum = _bidiNum; window._bidiNam
 function _muxPhone() {
     try { return !!(window.matchMedia && window.matchMedia('(max-width: 768px)').matches); } catch (e) { return false; }
 }
+// Phone load state of the portfolio list (css/mobile-ux.css §10): 'skel' while the first fetch runs,
+// 'fail' once it ended without data (and the server never confirmed an empty account), '' otherwise.
+function _muxClientsLoadState() {
+    if (!_muxPhone() || (clients && clients.length) || window._clientsConfirmedEmpty === true) return '';
+    return window._clientsLoading === false ? 'fail' : 'skel';
+}
+function _muxCardsSkel() {
+    const card = '<div class="mux-skel-card"><span class="mux-skel mux-skel-t"></span><span class="mux-skel mux-skel-chip"></span>'
+        + '<div class="mux-skel-stats"><span class="mux-skel"></span><span class="mux-skel"></span><span class="mux-skel"></span></div></div>';
+    return '<div class="mux-skel-cards" role="status"><span class="mux-vh">טוען תיקים…</span>' + card + card + card + '</div>';
+}
 // Phone: the AUM card stays full width; the other summary cards move into one low,
 // horizontally scrolling row (a wrapper that exists only on phones).
 function _muxWrapSummary() {
@@ -701,9 +712,11 @@ function renderSummaryBar() {
     // Zero state: no data at all, OR active filter matches nothing
     if (!clients || clients.length === 0 || filtered.length === 0) {
         const filterLabel = filtered.length === 0 && clients.length > 0 ? 'אין תיקים תואמים לסינון' : 'Total AUM';
+        // Phones: shimmer while the first load runs; "—" (not $0) if it ended without data.
+        const _muxLs = _muxClientsLoadState();
         document.getElementById('summaryBar').innerHTML = `
-            <div class="summary-main">
-                <div class="stat-card"><span class="stat-label">סך נכסים מנוהלים</span><span class="stat-value stat-val-primary">${formatCurrency(0)}</span><span class="stat-sub">${filterLabel}</span></div>
+            <div class="summary-main${_muxLs === 'skel' ? ' mux-skel-on' : ''}"${_muxLs === 'skel' ? ' aria-busy="true"' : ''}>
+                <div class="stat-card"><span class="stat-label">סך נכסים מנוהלים</span><span class="stat-value stat-val-primary">${_muxLs === 'fail' ? '—' : formatCurrency(0)}</span><span class="stat-sub">${_muxLs === 'fail' ? 'התיקים לא נטענו' : filterLabel}</span></div>
                 <div class="stat-card"><span class="stat-label">רווח / הפסד כולל</span><span class="stat-value">—</span><span class="stat-sub">—</span></div>
                 <div class="stat-card"><span class="stat-label">רווח / הפסד ממומש</span><span class="stat-value">—</span><span class="stat-sub">—</span></div>
                 <div class="stat-card"><span class="stat-label">תשואת דיבידנד</span><span class="stat-value">—</span><span class="stat-sub">—</span></div>
@@ -1364,6 +1377,21 @@ function renderClientCards() {
     // state instead, so a user who HAS portfolios never sees a false "no portfolios" flash.
     if (!clients || clients.length === 0) {
         const confirmedEmpty = (typeof window !== 'undefined') && window._clientsConfirmedEmpty === true;
+        // Phones: skeleton cards while loading; when the load ended without data, say so and offer a
+        // reload instead of a spinner that could otherwise stay up for good.
+        const _muxLs = _muxClientsLoadState();
+        if (_muxLs) {
+            grid.innerHTML = _muxLs === 'skel' ? _muxCardsSkel()
+                : `<div class="empty-state glass-card mux-load-fail" role="status">
+                       <h3>לא הצלחנו לטעון את התיקים כרגע</h3>
+                       <p>ייתכן שהחיבור איטי. התיקים יופיעו כאן כשהטעינה תצליח, או טען מחדש עכשיו.</p>
+                       <button class="onboard-cta" onclick="location.reload()">טען מחדש</button>
+                   </div>`;
+            // The summary was drawn while loading — redraw it with the final state.
+            if (_muxLs === 'fail' && document.querySelector('#summaryBar .summary-main.mux-skel-on')) renderSummaryBar();
+            updateRiskMiniSummary([]);
+            return;
+        }
         grid.innerHTML = confirmedEmpty
             ? `<div class="empty-state glass-card">
                    <div class="empty-state-icon">📊</div>
