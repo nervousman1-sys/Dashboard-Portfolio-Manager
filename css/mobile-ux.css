@@ -606,3 +606,137 @@
     html.day-mode #quickWatchBar .qw-fx-label::before { color: #4a4334; }
     html.day-mode .mux-screen-title { color: var(--text-primary); }
 }
+
+
+/* ── 6. REPORTS LIST ─────────────────────────────────────────────────────────────────────────────
+   Sort (name / score) + one legend line, sticky sector chips that jump to a sector, 8 stocks per
+   sector with "הצג עוד", and a separate 44px watch-star column on every card (js/reports-view.js). */
+@media (max-width: 768px) {
+    #reportsPage .tech-search { font-size: 16px; min-height: 48px; }   /* 16px: no iOS focus zoom */
+    /* The hint is Hebrew, the typed text is a ticker: each lays out in its own direction. */
+    .tech-search { direction: rtl; unicode-bidi: plaintext; text-align: start; }
+    .tech-search::placeholder { unicode-bidi: plaintext; text-align: start; }
+    /* The page's "⭐ רשימת מעקב" row repeats the bottom-nav "מעקב" (same window) — one header only. */
+    #reportsPage .macro-page-header { display: none; }
+
+    .mux-rep-tools { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 8px; }
+    .mux-rep-sort { display: flex; align-items: center; gap: 6px; }
+    .mux-rep-sort-lbl { font-size: 12px; font-weight: 800; color: #b4bfcf; margin-inline-end: 2px; }
+    .mux-seg {
+        min-height: 44px;
+        padding: 0 16px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.04);
+        color: #cbd5e1;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .mux-seg.on { color: var(--accent-blue); border-color: rgba(0, 229, 255, 0.5); background: rgba(0, 229, 255, 0.1); }
+    .mux-rep-legend { margin: 0; font-size: 12px; line-height: 1.5; color: #b4bfcf; }
+    .mux-rep-legend .rep-card-beat { font-size: 11px; }
+
+    /* Sector chips stay under the header while the list scrolls. Solid (no blur on sticky). */
+    .mux-rep-secnav {
+        position: sticky;
+        top: 57px;            /* header 56px + its 1px border */
+        z-index: 5;
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+        margin: 0 -10px 10px;
+        padding: 6px 10px;
+        background: #060b18;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .mux-rep-secnav::-webkit-scrollbar { display: none; }
+    .mux-rep-secchip {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 0 14px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.04);
+        color: #dbe2ee;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+    .mux-rep-secchip.on { color: var(--accent-blue); border-color: rgba(0, 229, 255, 0.5); }
+    .mux-rep-secn { font-size: 11px; font-weight: 700; color: #94a3b8; }
+    #repBody .rep-sector-group { scroll-margin-top: 124px; }
+    #repBody .rep-sector-group.mux-capped { content-visibility: visible; }
+    #repBody .rep-sector-group.mux-capped .rep-grid > .rep-card:nth-child(n+9) { display: none; }
+    .mux-rep-more {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        margin-top: 8px;
+        border-radius: 12px;
+        border: 1px dashed rgba(0, 229, 255, 0.35);
+        background: transparent;
+        color: var(--accent-blue);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 800;
+        cursor: pointer;
+    }
+
+    /* Card: ticker over score on the start side, the watch star in its own 44px column. */
+    #repBody .rep-grid > .rep-card {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 44px;
+        grid-template-areas: "tick star" "score star";
+        align-items: center;
+        justify-items: start;
+        row-gap: 4px;
+        column-gap: 0;
+        min-height: 64px;
+        padding: 8px 0;
+        padding-inline-start: 12px;
+        text-align: start;
+    }
+    #repBody .rep-grid > .rep-card .rep-card-ticker { grid-area: tick; font-size: 15px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    #repBody .rep-grid > .rep-card .rep-card-scoreblock { grid-area: score; }
+    #repBody .rep-grid > .rep-card .rep-star {
+        grid-area: star;
+        position: relative;   /* anchors its own hit-slop ::after (inset 0) to the star column only */
+        top: auto;
+        left: auto;
+        align-self: stretch;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        min-height: 44px;
+        margin: -8px 0;
+        padding: 0;
+        font-size: 18px;
+        color: #64748b;
+        border-inline-start: 1px solid rgba(255, 255, 255, 0.08);
+        transform: none;
+    }
+    #repBody .rep-grid > .rep-card .rep-star.on { color: #fbbf24; }
+    #repBody .rep-grid > .rep-card .rep-star::after { inset: 0; }
+
+    html.day-mode .mux-rep-secnav { background: #efe9da; border-bottom-color: var(--border); }
+    html.day-mode .mux-rep-secchip,
+    html.day-mode .mux-seg { background: #f6f2e6; border-color: var(--border); color: var(--text-primary); }
+    html.day-mode .mux-rep-secchip.on,
+    html.day-mode .mux-seg.on { color: #0369a1; border-color: rgba(3, 105, 161, 0.5); background: rgba(3, 105, 161, 0.08); }
+    html.day-mode .mux-rep-legend,
+    html.day-mode .mux-rep-sort-lbl { color: #4a4334; }
+    html.day-mode .mux-rep-secn { color: #6b6250; }
+    html.day-mode .mux-rep-more { color: #0369a1; border-color: rgba(3, 105, 161, 0.4); }
+    html.day-mode #repBody .rep-grid > .rep-card .rep-star { color: #8a8170; border-inline-start-color: var(--border); }
+    html.day-mode #repBody .rep-grid > .rep-card .rep-star.on { color: #b45309; }
+}

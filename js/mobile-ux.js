@@ -130,6 +130,9 @@
                 if (typeof renderSummaryBar === 'function') renderSummaryBar();
                 if (typeof renderClientCards === 'function') renderClientCards();
             }
+            if (typeof _repRenderList === 'function') _repRenderList();   // reports board (no-op off the list)
+            var rs = document.getElementById('repSearch');
+            if (rs && typeof _repSearchPh === 'function' && typeof _repMarket !== 'undefined') rs.placeholder = _repSearchPh(_repMarket);
         } catch (e) { /* ignore */ }
     }
 

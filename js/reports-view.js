@@ -131,7 +131,7 @@ function openReportsPage() {
     _repRenderShell();
     document.querySelectorAll('#repMkt .tech-mkt-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-mkt') === _repMarket));
     const search = document.getElementById('repSearch');
-    if (search) search.placeholder = _REP_MKT[_repMarket].search;
+    if (search) search.placeholder = _repSearchPh(_repMarket);
     window.scrollTo(0, 0);
     _repLoadUniverse();
     _repLoadIntel(); // 24/7 reports-agent freshness + "reported recently" strip
@@ -179,7 +179,7 @@ function _repRenderShell() {
                         <button class="tech-mkt-btn" data-mkt="il" onclick="setRepMarket('il')">ת״א 125</button>
                     </div>
                     <input type="text" id="repSearch" class="tech-search" autocomplete="off"
-                           placeholder="${(_REP_MKT[_repMarket] || _REP_MKT.sp500).search}"
+                           placeholder="${_repSearchPh(_repMarket)}"
                            oninput="_repSearch=this.value.toUpperCase().trim(); _repRenderListDebounced()" />
                     <!-- Earnings windows — LEFT end of the index-tabs bar (RTL: last = left) -->
                     <div class="rep-earn-actions">
@@ -204,7 +204,7 @@ function setRepMarket(mkt) {
     if (typeof updateURLState === 'function') updateURLState({ view: 'reports', mkt: _repMarket, sym: null });
     _repRenderShell();
     const search = document.getElementById('repSearch');
-    if (search) { search.placeholder = _REP_MKT[mkt].search; }
+    if (search) { search.placeholder = _repSearchPh(mkt); }
     document.querySelectorAll('#repMkt .tech-mkt-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-mkt') === mkt));
     _repLoadUniverse();
     _repLoadIntel();
@@ -268,6 +268,43 @@ function _repScoreClass(v) {
 // Debounced list render for the search box — a full board rebuild per keystroke is
 // heavy with ~2000 Russell-2000 cards; coalesce fast typing into one render.
 let _repSearchTimer = null;
+
+// ── Phone-only board helpers (css/mobile-ux.css §6). No-ops on desktop: the desktop board is unchanged. ──
+function _repPhone() { return typeof _muxPhone === 'function' && _muxPhone(); }
+// Search hint: phones get the short "חיפוש מניה, למשל NVDA" form (same example per market).
+function _repSearchPh(mkt) {
+    const s = (_REP_MKT[mkt] || _REP_MKT.sp500).search;
+    if (!_repPhone()) return s;
+    const m = s.match(/למשל:\s*([^)\s]+)/);
+    return 'חיפוש מניה, למשל ' + (m ? m[1] : 'NVDA');
+}
+const _MUX_REP_CAP = 8;                 // stocks shown per sector before "הצג עוד"
+const _muxRepOpen = new Set();          // sectors the user expanded (market:sector) — kept across re-renders
+function _muxRepSort() { try { return localStorage.getItem('rep_sort_m') === 'score' ? 'score' : 'az'; } catch (e) { return 'az'; } }
+function _muxRepSetSort(v) {
+    try { localStorage.setItem('rep_sort_m', v === 'score' ? 'score' : 'az'); } catch (e) { /* ignore */ }
+    _repRenderList();
+}
+function _muxRepMore(btn) {
+    const g = btn && btn.closest('.rep-sector-group');
+    if (!g) return;
+    g.classList.remove('mux-capped');
+    if (g.dataset.muxKey) _muxRepOpen.add(g.dataset.muxKey);
+    btn.remove();
+}
+function _muxRepJump(i, chip) {
+    const g = document.getElementById('muxRepSec' + i);
+    if (!g) return;
+    const nav = chip && chip.parentElement;
+    if (nav) {
+        nav.querySelectorAll('.mux-rep-secchip').forEach(c => { const on = c === chip; c.classList.toggle('on', on); c.setAttribute('aria-current', on ? 'true' : 'false'); });
+        const cr = chip.getBoundingClientRect(), nr = nav.getBoundingClientRect();
+        nav.scrollLeft += (cr.left + cr.width / 2) - (nr.left + nr.width / 2);
+    }
+    g.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    // Sector groups lay out lazily (content-visibility) — settle on the exact spot once they have.
+    setTimeout(() => g.scrollIntoView({ block: 'start' }), 650);
+}
 function _repRenderListDebounced() {
     if (_repSearchTimer) clearTimeout(_repSearchTimer);
     _repSearchTimer = setTimeout(() => { _repSearchTimer = null; _repRenderList(); }, 160);
@@ -292,6 +329,12 @@ function _repRenderList() {
     // lightweight buttons render fine; a report is only fetched when one is clicked.
     const CAP = 2000;
     list = list.slice(0, CAP);
+    const _ph = _repPhone();
+    const _bySc = _ph && _muxRepSort() === 'score';
+    if (_bySc) {
+        const sc = (t) => (scores[t] && scores[t].score != null) ? scores[t].score : -1;
+        list.sort((a, b) => (sc(b) - sc(a)) || a.localeCompare(b));
+    }
 
     const cardHtml = (t) => {
         const disp = _repMarket === 'il' ? t.replace(/\.TA$/, '') : t;
@@ -317,14 +360,32 @@ function _repRenderList() {
         // blocks (e.g. 'Energy'), which would otherwise render the same group twice.
         const order = [...new Set([..._REP_SECTOR_ORDER.filter(s => groups[s]), ...Object.keys(groups).filter(s => s !== '__other' && !_REP_SECTOR_ORDER.includes(s)).sort()])];
         if (groups['__other']) order.push('__other');
-        listHtml = order.map(sec => {
-            const he = sec === '__other' ? 'אחר' : (_REP_SECTOR_HE[sec] || sec);
+        const heOf = (sec) => sec === '__other' ? 'אחר' : (_REP_SECTOR_HE[sec] || sec);
+        listHtml = order.map((sec, i) => {
+            const he = heOf(sec);
             const cards = groups[sec].map(cardHtml).join('');
-            return `<div class="rep-sector-group">
+            // Phone: 8 per sector + "הצג עוד" (not while searching — then every match shows).
+            const key = (_repMarket + ':' + sec).replace(/"/g, '');
+            const capped = _ph && !_repSearch && groups[sec].length > _MUX_REP_CAP && !_muxRepOpen.has(key);
+            return `<div class="rep-sector-group${capped ? ' mux-capped' : ''}"${_ph ? ` id="muxRepSec${i}" data-mux-key="${key}"` : ''}>
                 <div class="rep-sector-head">${he} <span class="rep-sector-count">${groups[sec].length}</span></div>
                 <div class="rep-grid">${cards}</div>
+                ${capped ? `<button type="button" class="mux-rep-more" onclick="_muxRepMore(this)">הצג עוד ${groups[sec].length - _MUX_REP_CAP} ב${he}</button>` : ''}
             </div>`;
         }).join('');
+        if (_ph && list.length) {
+            // Sticky sector chips (jump to a sector) + sort + a one-line legend for the score and ▲.
+            const chips = order.length > 1 ? `<nav class="mux-rep-secnav" aria-label="קפיצה לסקטור">${order.map((sec, i) =>
+                `<button type="button" class="mux-rep-secchip" onclick="_muxRepJump(${i}, this)">${heOf(sec)} <span class="mux-rep-secn">${groups[sec].length}</span></button>`).join('')}</nav>` : '';
+            listHtml = `<div class="mux-rep-tools">
+                    <div class="mux-rep-sort" role="group" aria-label="מיון">
+                        <span class="mux-rep-sort-lbl">מיון:</span>
+                        <button type="button" class="mux-seg${_bySc ? '' : ' on'}" aria-pressed="${_bySc ? 'false' : 'true'}" onclick="_muxRepSetSort('az')">לפי שם</button>
+                        <button type="button" class="mux-seg${_bySc ? ' on' : ''}" aria-pressed="${_bySc ? 'true' : 'false'}" onclick="_muxRepSetSort('score')">לפי ציון</button>
+                    </div>
+                    <p class="mux-rep-legend">ציון 0–100: רווחיות, צמיחה, איתנות, תזרים ומומנטום · <span class="rep-card-beat" aria-hidden="true">▲</span> שיפור מהדוח הקודם</p>
+                </div>${chips}${listHtml}`;
+        }
         if (!list.length) listHtml = `<div class="adv-empty">אין חברות שתואמות "${_repSearch}".</div>`;
     } else {
         listHtml = `<div class="rep-grid">${list.map(cardHtml).join('') || `<div class="adv-empty">אין חברות שתואמות "${_repSearch}".</div>`}</div>`;
@@ -386,6 +447,8 @@ async function _repSyncSupabaseReports(market) {
                     if (slot && !slot.innerHTML) slot.innerHTML = '<span class="rep-card-beat" title="שיפור מול תקופה קודמת">▲</span>';
                 }
             }
+            // Phone board sorted by score: re-order now that the fresh scores are in.
+            if (_repPhone() && _muxRepSort() === 'score') _repRenderList();
         }
     } catch (e) { _repSbSyncedAt[dbMkt] = 0; }
 }
@@ -1478,7 +1541,7 @@ function _repSyncToURL() {
         _repView = 'list';
         _repRenderShell();
         document.querySelectorAll('#repMkt .tech-mkt-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-mkt') === mkt));
-        const search = document.getElementById('repSearch'); if (search) search.placeholder = _REP_MKT[mkt].search;
+        const search = document.getElementById('repSearch'); if (search) search.placeholder = _repSearchPh(mkt);
         _repLoadUniverse();
     }
     if (sym) {
