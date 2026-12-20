@@ -11,6 +11,9 @@
    its desktop twin is .mux-desk, hidden on phones below.) */
 .mobile-add-fab { display: none; }
 .mux-mob { display: none; }
+/* Company-report bar, links row and table group headers (§7) — a report rendered on a phone keeps
+   them if the screen is rotated past 768px; there the regular desktop controls take over. */
+.mux-rep-bar, .mux-rep-links, .mux-grp-h { display: none; }
 
 
 /* ── 1. BOTTOM NAVIGATION ─────────────────────────────────────────────────────────────────────── */
@@ -874,6 +877,7 @@
         color: #c2cddc;
         box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1);
     }
+    #reportsPage .rep-table .mux-grp-h { display: table-row; }
     #reportsPage .rep-table .mux-grp-h th {
         padding: 0 !important;
         background: rgba(0, 229, 255, 0.05);
