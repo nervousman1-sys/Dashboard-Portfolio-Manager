@@ -1,0 +1,1372 @@
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════
+   FINEXTIUM — PHONE / TABLET UX LAYER (mobile-ux-pass)
+   Loaded right after main.css + the page stylesheets, before the app-only css/app.css.
+   HARD RULE: desktop (≥1024px) never changes. Every rule below sits inside
+   @media (max-width: 1023px) (bottom nav + drawer, same breakpoint as main.css) or
+   @media (max-width: 768px) (everything else). The only top-level rules hide NEW mobile-only
+   elements, so desktop renders exactly as before. tests/test-mobile-ux-css.js enforces this.
+   ═══════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* New mobile-only elements: never rendered on desktop. (.mux-mob = phone-only variant of a label;
+   its desktop twin is .mux-desk, hidden on phones below.) */
+.mobile-add-fab { display: none; }
+.mux-mob { display: none; }
+/* Company-report bar, links row and table group headers (§7) — a report rendered on a phone keeps
+   them if the screen is rotated past 768px; there the regular desktop controls take over. */
+.mux-rep-bar, .mux-rep-links, .mux-grp-h { display: none; }
+.mux-mtabs { display: none; }
+
+
+/* ── 1. BOTTOM NAVIGATION ─────────────────────────────────────────────────────────────────────── */
+@media (max-width: 1023px) {
+    .mobile-bottom-nav {
+        justify-content: space-between;
+        padding-inline: 4px;
+    }
+    /* Five equal buttons; readable 12px labels in sentence case (no uppercase, no squeezed tracking). */
+    .mobile-nav-btn {
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: 48px;
+        gap: 4px;
+        padding: 6px 2px;
+        color: #a9b2c3;
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: none;
+        letter-spacing: 0;
+    }
+    .mobile-nav-btn span,
+    #mobileMenuLabel {
+        font-size: 12px;
+        line-height: 1.15;
+        white-space: nowrap;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        direction: inherit;
+    }
+    .mobile-nav-btn svg { width: 22px; height: 22px; }
+    /* Current screen: accent colour + a short bar on the top edge (shape, not colour alone). */
+    .mobile-nav-btn.active { color: var(--accent-blue); }
+    .mobile-nav-btn.active::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 50%;
+        width: 28px;
+        height: 3px;
+        margin-left: -14px;
+        border-radius: 0 0 3px 3px;
+        background: currentColor;
+    }
+    .mobile-nav-btn:focus-visible {
+        outline: 2px solid var(--accent-blue);
+        outline-offset: -4px;
+        border-radius: 10px;
+    }
+
+    /* "+" add-portfolio: a floating button above the bar, on the dashboard only. Sits on the
+       inline-end edge (left in RTL), clear of the bar and of the drawer/modals (z 200+). */
+    html[data-nav="dashboard"] .mobile-add-fab {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: fixed;
+        left: 16px;
+        bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 16px);
+        width: 56px;
+        height: 56px;
+        padding: 0;
+        border: none;
+        border-radius: 50%;
+        background: var(--accent-blue);
+        color: #04121a;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.06);
+        cursor: pointer;
+        z-index: 99;
+        -webkit-tap-highlight-color: transparent;
+    }
+    html[data-nav="dashboard"] .mobile-add-fab svg { width: 26px; height: 26px; }
+    html[data-nav="dashboard"] .mobile-add-fab:active { transform: scale(0.94); }
+    html[data-nav="dashboard"] .mobile-add-fab:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+    /* The last portfolio card must be reachable above both the bar and the floating button. */
+    html[data-nav="dashboard"] .main-content { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+
+    /* Day mode: dark-ink labels, the active one in the day accent; calmer FAB. */
+    html.day-mode .mobile-nav-btn { color: #3d372b; }
+    html.day-mode .mobile-nav-btn.active { color: #0369a1; }
+    html.day-mode[data-nav="dashboard"] .mobile-add-fab {
+        background: #0369a1;
+        color: #fff;
+        box-shadow: 0 6px 16px rgba(58, 50, 36, 0.28);
+    }
+}
+
+
+/* ── 2. NUMBERS IN RTL ────────────────────────────────────────────────────────────────────────────
+   Values are wrapped in <span class="num"> by the renderers (_bidiNum / _bidiName / _bidiProse in
+   js/render.js): an isolated left-to-right run, so "+2.19%" never shows as "2.19%+", ".Apple Inc"
+   reads "Apple Inc." and "Q3 '26" keeps its apostrophe. Number formats are unchanged. Desktop has no
+   rule for .num, so the span is inert there. */
+@media (max-width: 768px) {
+    .num {
+        direction: ltr;
+        unicode-bidi: isolate;
+    }
+    /* Label pairs: phones show the left-to-right variant, desktop keeps its own. */
+    .mux-mob { display: inline; }
+    .mux-desk { display: none; }
+}
+
+
+/* ── 3. DASHBOARD: PORTFOLIOS HIGHER UP ──────────────────────────────────────────────────────────
+   The top of the dashboard used to stretch to a full screen (min-height 100svh, space-between), so
+   the portfolios started two screens down. Now everything stacks tightly: AUM card, one low
+   scrolling row of the other figures, the folded exposure section, one filter row, then the
+   portfolios. Phone list view = compact cards that open in place (js/render.js, _muxList). */
+@media (max-width: 768px) {
+    .hero-above-fold {
+        min-height: 0;
+        justify-content: flex-start;
+    }
+
+    /* Summary: AUM full width; the other six in a single horizontally snapping row that bleeds
+       to the screen edge, so the half-visible card shows there is more to swipe. */
+    #summaryBar .summary-main {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    #summaryBar .summary-main > .stat-card:first-child {
+        min-height: 0;
+        padding: 14px 14px 12px;
+        gap: 4px;
+    }
+    #summaryBar .mux-sum-row {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x mandatory;
+        scroll-padding-inline: 10px;
+        scrollbar-width: none;
+        margin-inline: -10px;
+        padding: 0 10px 2px;
+    }
+    #summaryBar .mux-sum-row::-webkit-scrollbar { display: none; }
+    #summaryBar .mux-sum-row .stat-card {
+        flex: 0 0 148px;
+        min-height: 0;
+        padding: 10px 12px;
+        gap: 3px;
+        justify-content: flex-start;
+        scroll-snap-align: start;
+        border-radius: 14px;
+    }
+    #summaryBar .mux-sum-row .stat-card .stat-label { font-size: 12px; letter-spacing: 0; }
+    #summaryBar .mux-sum-row .stat-card .stat-value { font-size: 19px; }
+    #summaryBar .mux-sum-row .stat-card .stat-sub { font-size: 11px; line-height: 1.35; }
+
+    /* Filters: [ search .................. ] [filter button] on one row; the risk chips below in
+       one horizontally scrolling row. #filtersBar becomes layout-transparent so its children sit
+       in the row grid; the "סינונים נוספים" window opens as a bottom sheet (below). */
+    .filters-search-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 10px 8px;
+        padding: 4px 12px 6px;
+    }
+    .filters-search-row #filtersBar { display: contents; }
+    .filters-search-row .header-search-wrap {
+        grid-column: 1;
+        grid-row: 1;
+        width: auto;
+        min-width: 0;
+    }
+    /* 16px stops iOS from zooming the page when the field gets focus. */
+    .filters-search-row .header-search {
+        font-size: 16px;
+        min-height: 48px;
+        padding-block: 10px;
+    }
+    .filters-search-row #filterDrawerToggle {
+        grid-column: 2;
+        grid-row: 1;
+        position: relative;
+        width: 48px;
+        height: 48px;
+        min-height: 48px;
+        padding: 0;
+        justify-content: center;
+        border-radius: 14px;
+    }
+    .filters-search-row #filterDrawerToggle svg { width: 20px; height: 20px; }
+    /* The label stays for screen readers ("סינונים נוספים"), hidden visually. */
+    .filters-search-row #toggleFilterLabel {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+    .filters-search-row #drawerBadge {
+        position: absolute;
+        top: -5px;
+        left: -5px;
+        min-width: 18px;
+        height: 18px;
+        font-size: 11px;
+    }
+    .filters-search-row #filtersBar > .filter-group {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        display: flex;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        gap: 8px;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x proximity;
+        scrollbar-width: none;
+        margin-inline: -12px;
+        padding: 0 12px;
+        width: auto;
+    }
+    .filters-search-row #filtersBar > .filter-group::-webkit-scrollbar { display: none; }
+    .filters-search-row #filtersBar > .filter-group .filter-btn {
+        flex: 0 0 auto;
+        min-height: 44px;
+        padding: 0 16px;
+        font-size: 13px;
+        white-space: nowrap;
+        scroll-snap-align: start;
+    }
+    .filters-search-row #clearFiltersBtn {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        justify-self: start;
+        min-height: 44px;
+        font-size: 12px;
+    }
+    .filters-search-row .inline-filters-glow { display: none; }
+
+    /* "סינונים נוספים" as a bottom sheet: FX-adjusted switch on top, then asset / sector / size. */
+    .additional-filters-inline.open {
+        top: auto;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        transform: none;
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        max-height: 82vh;
+        gap: 14px;
+        padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+        border-bottom: none;
+        border-radius: 20px 20px 0 0;
+    }
+    .additional-filters-inline.open::before {
+        content: 'סינון תיקים';
+        font-size: 16px;
+        letter-spacing: 0;
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        padding: 0 0 10px 56px;
+    }
+    .mux-sheet-x {
+        position: absolute;
+        top: 14px;
+        left: 14px;
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.06);
+        color: #cbd5e1;
+        font-size: 15px;
+        cursor: pointer;
+    }
+    .additional-filters-inline.open .fx-toggle-wrap {
+        margin: 0;
+        min-height: 48px;
+    }
+    .additional-filters-inline.open .filter-group { gap: 8px; flex-wrap: wrap; }
+    .additional-filters-inline.open .filter-group label {
+        font-size: 12px;
+        font-weight: 800;
+        color: #b4bfcf;
+        margin-bottom: 0;
+    }
+    .additional-filters-inline.open .filter-btn {
+        flex: 0 0 auto;
+        min-height: 44px;
+        padding: 0 14px;
+        font-size: 13px;
+    }
+    html.day-mode .mux-sheet-x {
+        border-color: var(--border);
+        background: #e9e3d3;
+        color: var(--text-primary);
+    }
+    html.day-mode .additional-filters-inline.open .filter-group label { color: #4a4334; }
+
+    /* Portfolio cards. Donut 120px on phones (was 180). */
+    .client-card .chart-container { width: 120px; height: 120px; }
+
+    /* Phone list view: one column of compact cards. Collapsed = name, risk, then value / return /
+       P&L; tap (anywhere, or "הצג פרטים") opens the donut, holdings and chart in place. */
+    .clients-grid.mux-list {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+    .client-card.mux-cc > .card-header { order: 0; }
+    .client-card.mux-cc > .card-footer { order: 1; margin-top: 0; padding: 10px 16px 12px; }
+    .client-card.mux-cc > .card-body { order: 2; }
+    .client-card.mux-cc > .card-sparkline-section { order: 3; }
+    .client-card.mux-cc > .card-currency-bar { order: 4; }
+    .client-card.mux-cc > .card-fx-pnl { order: 5; }
+    .client-card.mux-cc > .mux-cc-full { order: 6; }
+    .client-card.mux-cc > .mux-cc-toggle { order: 7; }
+    .client-card.mux-cc:not(.mux-open) > .card-body,
+    .client-card.mux-cc:not(.mux-open) > .card-sparkline-section,
+    .client-card.mux-cc:not(.mux-open) > .card-currency-bar,
+    .client-card.mux-cc:not(.mux-open) > .card-fx-pnl,
+    .client-card.mux-cc:not(.mux-open) > .mux-cc-full {
+        display: none;
+    }
+    .client-card.mux-cc.mux-open > .card-footer { border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+    .mux-cc-full {
+        margin: 6px 16px 12px;
+        min-height: 44px;
+        border-radius: 12px;
+        border: 1px solid rgba(0, 229, 255, 0.35);
+        background: rgba(0, 229, 255, 0.08);
+        color: var(--accent-blue);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 800;
+        cursor: pointer;
+    }
+    .mux-cc-toggle {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        min-height: 44px;
+        padding: 0 16px;
+        border: 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        background: none;
+        color: #a9b6c8;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .mux-cc-toggle svg { transition: transform 0.2s ease; }
+    .client-card.mux-open .mux-cc-toggle svg { transform: rotate(180deg); }
+    .mux-cc-toggle:focus-visible,
+    .mux-cc-full:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
+    html.day-mode .mux-cc-toggle { color: #4a4334; border-top-color: var(--border); }
+    html.day-mode .client-card.mux-cc.mux-open > .card-footer { border-bottom-color: var(--border); }
+    html.day-mode .mux-cc-full { color: #0369a1; border-color: rgba(3, 105, 161, 0.4); background: rgba(3, 105, 161, 0.08); }
+}
+
+
+/* ── 4. PORTFOLIO CARD ACTIONS ───────────────────────────────────────────────────────────────────
+   Phones have no hover, so the desktop "show actions on hover" row was invisible (opacity 0) yet
+   still tappable. Now: "הפקד מזומן" and "ערוך תיק" always visible at 44×44; "מחק תיק", "תרשים" and
+   "גרף ביצועים" live in the "⋯" menu (a bottom sheet, js/render.js _muxCardMenu). Delete still
+   goes through the existing confirmation that names the portfolio. */
+@media (max-width: 768px) {
+    .client-card .card-header { align-items: flex-start; gap: 8px; }
+    .client-card .card-header-start { flex: 1 1 auto; min-width: 0; }
+    .client-card .card-header-start .client-name { overflow-wrap: anywhere; }
+    .client-card .card-header-end { flex: 0 0 auto; }
+    .client-card .card-view-toggle,
+    .client-card .card-action-btn.delete { display: none; }
+    .client-card .card-actions {
+        opacity: 1;
+        gap: 6px;
+    }
+    .client-card .card-action-btn {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.04);
+        color: #cbd5e1;
+    }
+    .client-card .card-action-btn.deposit { color: var(--accent-green); }
+    .client-card .card-action-btn svg { width: 18px; height: 18px; }
+    /* Real 44px now — drop the invisible hit-slop so neighbours don't overlap. */
+    .client-card .card-action-btn::after { inset: 0; }
+    .client-card .card-action-btn:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+    /* Chart period chips (1M / 3M / 1Y / All) inside an opened card: real 44px targets. */
+    .client-card .time-range-btn { min-height: 44px; min-width: 44px; }
+
+    /* "⋯" menu inside the shared bottom sheet. */
+    .mux-menu { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 4px; }
+    .mux-menu-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 52px;
+        padding: 0 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.04);
+        color: #e2e8f0;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 700;
+        text-align: start;
+        cursor: pointer;
+    }
+    .mux-menu-item svg { flex: 0 0 auto; color: #94a3b8; }
+    .mux-menu-item.danger { color: #fca5a5; border-color: rgba(239, 68, 68, 0.28); }
+    .mux-menu-item.danger svg { color: currentColor; }
+    .mux-menu-item:active { transform: scale(0.98); }
+    .mux-menu-item:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+    html.day-mode .mux-menu-item { background: #f6f2e6; border-color: var(--border); color: var(--text-primary); }
+    html.day-mode .mux-menu-item svg { color: #6b6250; }
+    html.day-mode .mux-menu-item.danger { color: #b91c1c; border-color: rgba(185, 28, 28, 0.3); }
+    html.day-mode .mux-menu-item.danger svg { color: currentColor; }
+}
+
+
+/* ── 5. HEADER + TICKER STRIP ────────────────────────────────────────────────────────────────────
+   One ~56px header on every screen: screen name (start), a small Fear & Greed chip, the bell and the
+   avatar. Pages hide the global header with an inline display:none (desktop behaviour); on phones it
+   stays, and each page's own title row is hidden instead (its extra controls, if any, stay).
+   The USD/ILS display toggle moves into the "עוד" menu (js/mobile-ux.js currencyIn). The dashboard
+   ticker strip becomes one 48px horizontally scrolling row with the dollar rate as its first item. */
+@media (max-width: 768px) {
+    .header {
+        display: flex !important;
+        align-items: center;
+        min-height: 56px;
+        padding: 6px 12px;
+        gap: 8px;
+    }
+    /* Fully opaque (same deep navy as the polish layer, which used a 97% tint): scrolled
+       headings showed through. Its rule is !important, hence this one. */
+    html:not(.day-mode) .header { background: #020617 !important; }
+    .mux-screen-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        margin: 0;
+        font-size: 17px;
+        font-weight: 900;
+        line-height: 1.2;
+        color: #f1f5f9;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .header .header-right { flex: 0 0 auto; min-width: 0; gap: 0; }
+    .header .header-left { flex: 0 0 auto; gap: 6px; }
+    .header .currency-toggle { display: none; }   /* lives in the "עוד" menu on phones */
+
+    /* Fear & Greed: a small chip — score + mood word (the 5-bar meter and source line go). */
+    .header .header-sentiment {
+        gap: 6px;
+        min-height: 36px;
+        padding: 3px 10px;
+        border-radius: 12px;
+    }
+    .header .header-sentiment .sentiment-bars,
+    .header .header-sentiment .sentiment-sub { display: none; }
+    .header .header-sentiment .sentiment-score-badge { font-size: 15px; min-width: 0; }
+    .header .header-sentiment .sentiment-label {
+        font-size: 11px;
+        line-height: 1.1;
+        letter-spacing: 0.02em;
+        max-width: 58px;
+        white-space: normal;
+    }
+
+    /* Bell + avatar: 44×44 targets. */
+    .header .header-bell-btn { width: 44px; height: 44px; border-radius: 12px; }
+    .header .header-bell-btn svg { width: 19px; height: 19px; }
+    #userArea .user-chip {
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0 5px;
+        justify-content: center;
+    }
+    #userArea .user-chip .user-chip-av { width: 32px; height: 32px; font-size: 12px; }
+
+    /* Page title rows: the global header carries the name now. Rows that held only the title go. */
+    .macro-page-header .macro-main-title { display: none; }
+    .macro-page-header:not(:has(> :not(.macro-main-title))) { display: none; }
+    .macro-page-header { padding: 6px 12px; min-height: 0; justify-content: flex-end; }
+
+    /* "עוד" menu: display-currency row. */
+    .mux-cur-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 6px 4px 10px;
+    }
+    .mux-cur-lbl { font-size: 13px; font-weight: 800; color: #cbd5e1; }
+    .mux-cur-row .currency-toggle { display: inline-flex; }
+    .mux-cur-row .currency-btn { min-width: 56px; min-height: 44px; font-size: 13px; }
+    html.day-mode .mux-cur-lbl { color: #3d372b; }
+
+    /* Ticker strip: ONE row, 48px, swipe sideways. #qwTickers becomes layout-transparent so the
+       index chips and the USD/ILS chip share the same scroller. */
+    #quickWatchBar.quick-watch-bar {
+        flex-direction: row;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 6px;
+        height: 48px;
+        min-height: 48px;
+        padding: 2px 12px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x proximity;
+        scrollbar-width: none;
+    }
+    #quickWatchBar.quick-watch-bar::-webkit-scrollbar { display: none; }
+    #quickWatchBar.quick-watch-bar::before { display: none; }
+    #quickWatchBar .qw-tickers { display: contents; }
+    #quickWatchBar .qw-ticker,
+    #quickWatchBar .qw-ticker:nth-child(n+5) {
+        display: grid;
+        grid-template-columns: auto auto;
+        grid-template-areas: "name name" "price chg";
+        align-content: center;
+        justify-content: start;
+        column-gap: 6px;
+        row-gap: 1px;
+        flex: 0 0 auto;
+        height: 42px;
+        padding: 0 10px;
+        border-radius: 10px;
+        border-bottom-width: 1px;
+        text-align: start;
+        scroll-snap-align: start;
+        overflow: visible;
+    }
+    #quickWatchBar .qw-ticker .qw-name {
+        grid-area: name;
+        font-size: 11px;
+        max-width: none;
+        opacity: 1;
+        color: #a9b6c8;
+        letter-spacing: 0;
+    }
+    #quickWatchBar .qw-price { grid-area: price; font-size: 13px; }
+    #quickWatchBar .qw-change { grid-area: chg; font-size: 11px !important; padding: 0; align-self: center; background: none; }
+    /* USD/ILS: first chip in the strip (was a full-width card of its own). */
+    #quickWatchBar .qw-fx {
+        order: -1;
+        display: grid !important;
+        grid-template-columns: auto auto;
+        grid-template-areas: "label label" "rate chg";
+        align-content: center;
+        column-gap: 6px;
+        row-gap: 1px;
+        flex: 0 0 auto;
+        width: auto;
+        height: 42px;
+        margin: 0;
+        padding: 0 10px !important;
+        border-radius: 10px;
+        box-shadow: none;
+        scroll-snap-align: start;
+    }
+    #quickWatchBar .qw-fx-label {
+        grid-area: label;
+        display: block;
+        font-size: 0 !important;   /* the 'USD/ILS' text stays for screen readers; the Hebrew name shows */
+        line-height: 1.2;
+        letter-spacing: 0;
+    }
+    #quickWatchBar .qw-fx-label::before { content: 'דולר/שקל'; font-size: 11px; font-weight: 800; color: #a9b6c8; }
+    #quickWatchBar .qw-fx-rate { grid-area: rate; font-size: 13px !important; }
+    #quickWatchBar .qw-fx-chg { grid-area: chg; font-size: 11px !important; white-space: nowrap; align-self: center; }
+    #quickWatchBar .qw-settings-btn {
+        order: 99;
+        flex: 0 0 auto;
+        align-self: center;
+        width: 44px;
+        height: 44px;
+        position: static;
+    }
+    #quickWatchBar .qw-settings-btn svg { width: 18px; height: 18px; }
+    html.day-mode #quickWatchBar .qw-ticker .qw-name,
+    html.day-mode #quickWatchBar .qw-fx-label,
+    html.day-mode #quickWatchBar .qw-fx-label::before { color: #4a4334; }
+    html.day-mode .mux-screen-title { color: var(--text-primary); }
+}
+
+
+/* ── 6. REPORTS LIST ─────────────────────────────────────────────────────────────────────────────
+   Sort (name / score) + one legend line, sticky sector chips that jump to a sector, 8 stocks per
+   sector with "הצג עוד", and a separate 44px watch-star column on every card (js/reports-view.js). */
+@media (max-width: 768px) {
+    #reportsPage .tech-search { font-size: 16px; min-height: 48px; }   /* 16px: no iOS focus zoom */
+    /* The hint is Hebrew, the typed text is a ticker: each lays out in its own direction. */
+    .tech-search { direction: rtl; unicode-bidi: plaintext; text-align: start; }
+    .tech-search::placeholder { unicode-bidi: plaintext; text-align: start; }
+    /* The page's "⭐ רשימת מעקב" row repeats the bottom-nav "מעקב" (same window) — one header only. */
+    #reportsPage .macro-page-header { display: none; }
+
+    .mux-rep-tools { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 8px; }
+    .mux-rep-sort { display: flex; align-items: center; gap: 6px; }
+    .mux-rep-sort-lbl { font-size: 12px; font-weight: 800; color: #b4bfcf; margin-inline-end: 2px; }
+    .mux-seg {
+        min-height: 44px;
+        padding: 0 16px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.04);
+        color: #cbd5e1;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .mux-seg.on { color: var(--accent-blue); border-color: rgba(0, 229, 255, 0.5); background: rgba(0, 229, 255, 0.1); }
+    .mux-rep-legend { margin: 0; font-size: 12px; line-height: 1.5; color: #b4bfcf; }
+    .mux-rep-legend .rep-card-beat { font-size: 11px; }
+
+    /* Sector chips stay under the header while the list scrolls. Solid (no blur on sticky). */
+    .mux-rep-secnav {
+        position: sticky;
+        top: 57px;            /* header 56px + its 1px border */
+        z-index: 5;
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+        margin: 0 -10px 10px;
+        padding: 6px 10px;
+        background: #060b18;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .mux-rep-secnav::-webkit-scrollbar { display: none; }
+    .mux-rep-secchip {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 0 14px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.04);
+        color: #dbe2ee;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+    .mux-rep-secchip.on { color: var(--accent-blue); border-color: rgba(0, 229, 255, 0.5); }
+    .mux-rep-secn { font-size: 11px; font-weight: 700; color: #94a3b8; }
+    #repBody .rep-sector-group { scroll-margin-top: 124px; }
+    #repBody .rep-sector-group.mux-capped { content-visibility: visible; }
+    #repBody .rep-sector-group.mux-capped .rep-grid > .rep-card:nth-child(n+9) { display: none; }
+    .mux-rep-more {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        margin-top: 8px;
+        border-radius: 12px;
+        border: 1px dashed rgba(0, 229, 255, 0.35);
+        background: transparent;
+        color: var(--accent-blue);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 800;
+        cursor: pointer;
+    }
+
+    /* Card: ticker over score on the start side, the watch star in its own 44px column. */
+    #repBody .rep-grid > .rep-card {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 44px;
+        grid-template-areas: "tick star" "score star";
+        align-items: center;
+        justify-items: start;
+        row-gap: 4px;
+        column-gap: 0;
+        min-height: 64px;
+        padding: 8px 0;
+        padding-inline-start: 12px;
+        text-align: start;
+    }
+    #repBody .rep-grid > .rep-card .rep-card-ticker { grid-area: tick; font-size: 15px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    #repBody .rep-grid > .rep-card .rep-card-scoreblock { grid-area: score; }
+    #repBody .rep-grid > .rep-card .rep-star {
+        grid-area: star;
+        position: relative;   /* anchors its own hit-slop ::after (inset 0) to the star column only */
+        top: auto;
+        left: auto;
+        align-self: stretch;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        min-height: 44px;
+        margin: -8px 0;
+        padding: 0;
+        font-size: 18px;
+        color: #64748b;
+        border-inline-start: 1px solid rgba(255, 255, 255, 0.08);
+        transform: none;
+    }
+    #repBody .rep-grid > .rep-card .rep-star.on { color: #fbbf24; }
+    #repBody .rep-grid > .rep-card .rep-star::after { inset: 0; }
+
+    html.day-mode .mux-rep-secnav { background: #efe9da; border-bottom-color: var(--border); }
+    html.day-mode .mux-rep-secchip,
+    html.day-mode .mux-seg { background: #f6f2e6; border-color: var(--border); color: var(--text-primary); }
+    html.day-mode .mux-rep-secchip.on,
+    html.day-mode .mux-seg.on { color: #0369a1; border-color: rgba(3, 105, 161, 0.5); background: rgba(3, 105, 161, 0.08); }
+    html.day-mode .mux-rep-legend,
+    html.day-mode .mux-rep-sort-lbl { color: #4a4334; }
+    html.day-mode .mux-rep-secn { color: #6b6250; }
+    html.day-mode .mux-rep-more { color: #0369a1; border-color: rgba(3, 105, 161, 0.4); }
+    html.day-mode #repBody .rep-grid > .rep-card .rep-star { color: #8a8170; border-inline-start-color: var(--border); }
+    html.day-mode #repBody .rep-grid > .rep-card .rep-star.on { color: #b45309; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   §7 Company report (phones). Once a stock is open, the market picker / search step aside and a
+   sticky company bar takes over: back · name + ticker · score · star. Readable key-figure grid,
+   12px table with a sticky header row and foldable groups (רווחיות open).
+   ═══════════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+    #reportsPage .risk-table-card:has(> #repBody > :is(.rep-detail, .rep-loading)) > :is(.tech-toolbar, #repWatchBar, #repIntel, .tech-foot) {
+        display: none;
+    }
+    #reportsPage .rep-detail > .rep-detail-top,
+    #reportsPage .rep-detail .rep-head-name { display: none !important; }
+
+    .mux-vh {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    /* Sticky company bar: 56px, solid, right under the 57px app header. */
+    .mux-rep-bar {
+        position: sticky;
+        top: 57px;
+        z-index: 6;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        box-sizing: border-box;
+        height: 56px;
+        margin: 0 -10px 10px;
+        padding: 0 8px;
+        background: #060b18;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .mux-rep-back,
+    .mux-rep-star {
+        flex: 0 0 44px;
+        width: 44px;
+        height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border-radius: 12px;
+        font: inherit;
+        line-height: 1;
+        cursor: pointer;
+    }
+    .mux-rep-back {
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--text-primary);
+        font-size: 20px;
+    }
+    .mux-rep-star { border: 0; background: transparent; color: #64748b; font-size: 24px; }
+    .mux-rep-star.on { color: #fbbf24; }
+    .mux-rep-id {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        line-height: 1.2;
+    }
+    .mux-rep-name {
+        font-size: 16px;
+        font-weight: 800;
+        color: var(--text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .mux-rep-tick { align-self: flex-start; font-size: 12px; font-weight: 700; color: #a3b1c6; letter-spacing: 0.02em; }
+    .mux-rep-score { flex: 0 0 auto; min-width: 40px; padding: 6px 8px; font-size: 15px; border-radius: 9px; }
+
+    /* "ניתוח טכני" · "אתר החברה" — a small row of icon chips under the name. */
+    .mux-rep-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+    .mux-rep-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 0 14px;
+        border-radius: 999px;
+        border: 1px solid rgba(0, 229, 255, 0.3);
+        background: rgba(0, 229, 255, 0.06);
+        color: #67e8f9;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    /* Head: sector / dates / badges first, then a compact score card. */
+    #reportsPage .rep-detail .rep-head { flex-direction: column; gap: 10px; }
+    #reportsPage .rep-detail .rep-head-sub { font-size: 13px; }
+    #reportsPage .rep-detail .rep-head-sub:empty { display: none; }
+    #reportsPage .rep-detail .rep-score-box { padding: 10px 16px; }
+    #reportsPage .rep-detail .rep-score-num { font-size: 36px; }
+    #reportsPage .rep-detail .rep-score-cap { font-size: 11px !important; }
+
+    /* Key figures: 2 per row (3 from 400px, below); a lone last card spans the row. */
+    #reportsPage .rep-keyfigs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    #reportsPage .rep-keyfig { padding: 10px 12px; gap: 4px; }
+    #reportsPage .rep-keyfig-label { min-height: 0; font-size: 12px; line-height: 1.3; }
+    #reportsPage .rep-keyfig-val { font-size: 16px; }
+    #reportsPage .rep-keyfig-earn .rep-keyfig-val { font-size: 14px; }
+    #reportsPage .rep-keyfig:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    #reportsPage .rep-price-asof,
+    #reportsPage .rep-price-stale,
+    #reportsPage .rep-est { font-size: 11px; }
+
+    /* Key-parameters table: fits the screen width (no sideways scroll, so the parameter column is
+       always in view); the quarter header row sticks under the company bar (57 + 56). */
+    #reportsPage .rep-detail .risk-table-scroll { overflow: visible !important; }
+    #reportsPage .rep-table th,
+    #reportsPage .rep-table td { font-size: 12px !important; padding: 9px 3px !important; }
+    #reportsPage .rep-table .rep-metric-name { width: 84px; font-size: 12px !important; padding: 9px 4px !important; }
+    #reportsPage .rep-table .rep-delta { font-size: 11px !important; }
+    #reportsPage .rep-table thead th {
+        top: 113px;
+        z-index: 4;
+        background: #0b1222;
+        color: #c2cddc;
+        box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1);
+    }
+    #reportsPage .rep-table .mux-grp-h { display: table-row; }
+    #reportsPage .rep-table .mux-grp-h th {
+        padding: 0 !important;
+        background: rgba(0, 229, 255, 0.05);
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .mux-grp-btn {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        min-height: 44px;
+        padding: 0 10px;
+        border: 0;
+        background: transparent;
+        color: var(--text-primary);
+        font: inherit;
+        font-size: 14px;
+        font-weight: 800;
+        text-align: start;
+        cursor: pointer;
+    }
+    .mux-grp-n { font-size: 12px; font-weight: 600; color: #a3b1c6; }
+    .mux-grp-btn .mux-chev { margin-inline-start: auto; font-size: 14px; color: #a3b1c6; transition: transform 0.2s ease; }
+    .mux-grp.mux-open .mux-chev { transform: rotate(180deg); }
+    .mux-grp:not(.mux-open) > tr:not(.mux-grp-h) { display: none; }
+
+    html.day-mode .mux-rep-bar { background: #efe9da; border-bottom-color: var(--border); }
+    html.day-mode .mux-rep-back { background: #f6f2e6; border-color: var(--border); }
+    html.day-mode .mux-rep-star { color: #8a8170; }
+    html.day-mode .mux-rep-star.on { color: #b45309; }
+    html.day-mode .mux-rep-tick,
+    html.day-mode .mux-grp-n,
+    html.day-mode .mux-grp-btn .mux-chev { color: #5c5443; }
+    html.day-mode .mux-rep-link { color: #0369a1; border-color: rgba(3, 105, 161, 0.4); background: rgba(3, 105, 161, 0.06); }
+    html.day-mode #reportsPage .rep-table thead th { background: #f6f2e6; color: #4a4334; box-shadow: 0 1px 0 var(--border); }
+    html.day-mode #reportsPage .rep-table .mux-grp-h th { background: rgba(3, 105, 161, 0.05); border-top-color: var(--border); }
+}
+@media (min-width: 400px) and (max-width: 768px) {
+    #reportsPage .rep-keyfigs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #reportsPage .rep-keyfig:last-child:nth-child(odd) { grid-column: auto; }
+    #reportsPage .rep-keyfig:last-child:nth-child(3n+1) { grid-column: 1 / -1; }
+    #reportsPage .rep-keyfig:last-child:nth-child(3n+2) { grid-column: span 2; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   §8 Text size & contrast (phones). Secondary labels ≥11px, running text ≥12px; muted text gets a
+   lighter navy-grey (≥5:1 on every dark surface; day mode keeps its own ≥5.4:1 ink). Driven by a
+   whole-page scan of every screen at 360px — each selector below was measured under the floor.
+   ═══════════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+    :root { --text-muted: #8b95a7; }
+
+    /* Dashboard + portfolio cards */
+    .risk-inline-label,
+    .risk-inline-count,
+    .risk-inline-item .price-change { font-size: 11px; }
+    .risk-inline-sep { font-size: 11px; color: var(--text-muted); }
+    .card-footer-label { font-size: 11px; letter-spacing: 0.02em; color: #a3acbb; }
+    .client-card .time-range-btn:not(.active) { color: #a3acbb; }
+    .card-cur-label { font-size: 11px; }
+    .alloc-group-label { font-size: 11px !important; }
+    .card-fx-pnl { font-size: 12px; }
+
+    /* Reports list / company report */
+    .rep-card-beat { font-size: 11px; }
+    .rep-score-cap, .rep-cr-mlabel { font-size: 11px !important; }
+    .rep-cr-note { font-size: 12px; }
+
+    /* Technical + news */
+    #technicalPage .tech-tv { font-size: 11px; }
+    .tech-chips .dn-tab .dn-tab-n { font-size: 11px !important; }
+    .tech-foot { font-size: 11px; }
+    .dn-att { font-size: 12px; }
+
+    /* Macro: news tags, economic calendar */
+    .gm-tag,
+    .ec-res-badge,
+    .ec-soon,
+    .ec-recv { font-size: 11px; }
+
+    /* CML/SML (riskmodel) */
+    .risk-ref-label { font-size: 11px !important; opacity: 1; color: var(--text-secondary); }
+    .adv-score-den,
+    .adv-cand-gf,
+    .adv-cand-sector,
+    .adv-cand-add { font-size: 11px; opacity: 1; }   /* was revealed on hover only — no hover on touch */
+    .adv-cands-hint { font-size: 12px; }
+
+    /* Stress test */
+    .dc-prox-val small,
+    .dc-live-tag { font-size: 11px; }
+    .st-scn-title { font-size: 13px; }
+    .st-scn-desc { font-size: 12px; opacity: 1; }
+    .st-pf-meta,
+    .st-bl-lbl,
+    .st-bl-item { font-size: 12px; }
+
+    /* Liquidity engine */
+    .lhe-tm-ghead { font-size: 11px !important; }
+    .lhe-tm-name,
+    .lhe-tm-val { font-size: 11px !important; }
+    .lhe-ml-arr,
+    .lhe-flow-val small,
+    .lhe-cond-arrow,
+    .lhe-flow-sub,
+    .lhe-leg,
+    .lhe-sens-beta,
+    .lhe-thesis-chip,
+    .lhe-score { font-size: 11px; }
+    .lhe-score-bad { color: #ff8080; }
+    .lhe-sens-reason,
+    .lhe-cond,
+    .lhe-card-name,
+    .lhe-status-sub,
+    .lhe-status-note,
+    .lhe-flow-lbl,
+    .lhe-map-sub,
+    .lhe-sens-legend,
+    .lhe-sens-meta,
+    .lhe-regime,
+    .lhe-gauge-delta,
+    .lhe-refresh { font-size: 12px; }
+
+    /* Correlation, options, AI trading agent */
+    .corr-note,
+    .oh-safety,
+    .ta-example { font-size: 12px; }
+
+    /* Filter bottom sheet (§3): one solid surface per theme — it stayed near-black in day mode. */
+    .additional-filters-inline.open {
+        background: #111a2c;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+    html.day-mode .additional-filters-inline.open {
+        background: #f3efe2;
+        border-color: var(--border);
+        box-shadow: 0 -12px 40px rgba(58, 50, 36, 0.22);
+    }
+
+    /* Day mode: the same accent hues one step deeper, so coloured text reads on cream (≥4.5:1). */
+    html.day-mode {
+        --accent-red: #b91c1c;
+        --risk-high: #b91c1c;
+        --accent-orange: #92400e;
+        --risk-medium: #92400e;
+        --accent-yellow: #854d0e;
+        --accent-green: #065f46;
+        --risk-low: #065f46;
+    }
+    html.day-mode .client-card .time-range-btn:not(.active) { color: #675f50; }
+    html.day-mode .rep-score-good { color: #065f46; }
+    html.day-mode .lhe-score-bad { color: #b91c1c; }
+    html.day-mode .lhe-ml-up { color: #065f46; }
+    html.day-mode .lhe-ml-down { color: #b91c1c; }
+    html.day-mode .lhe-leg.lhe-leg { color: #fff !important; }   /* white on the coloured legend bars */
+    html.day-mode .oh-iv-fair { color: #475569; }
+    html.day-mode .oh-iv-cheap { color: #065f46; }
+    html.day-mode .user-chip-av { color: #fff; }
+    html.day-mode .msheet-btn,
+    html.day-mode .rep-peers-chev,
+    html.day-mode .sidebar-clock,
+    html.day-mode .adv-cand-add,
+    html.day-mode .dn-tab.active,
+    html.day-mode .ta-broker-add { color: #075985; }
+    html.day-mode .tech-mkt-btn.active { color: #155e75; }
+    html.day-mode .sa-status-note,
+    html.day-mode .st-bl-lbl,
+    html.day-mode .tech-chips .dn-tab .dn-tab-n { color: #075985; }
+    html.day-mode .fw-delta.fw-down,
+    html.day-mode .fw-regime-tag,
+    html.day-mode .ec-past-date,
+    html.day-mode .rep-peers-btn { color: #155e75; }
+    html.day-mode .fw-delta.fw-up,
+    html.day-mode .tech-mid,
+    html.day-mode .oh-earn-in { color: #92400e; }
+    html.day-mode .ta-safety b { color: #7a5600; }
+    html.day-mode .reco-gf, html.day-mode .adv-cand-gf { color: #075985 !important; }   /* main.css day rule is !important */
+    html.day-mode .dc-live-tag { color: #065f46 !important; }   /* main.css day rule is !important */
+    html.day-mode .ec-tab.active { background: #0369a1; border-color: #0369a1; }
+    /* Colours painted inline by JS (sentiment chip, crisis-proximity scores) → darkened like the
+       other day-mode chips (risk-rec, rep-cr-grade already use this filter). */
+    html.day-mode .header-sentiment .sentiment-score-badge,
+    html.day-mode .header-sentiment .sentiment-label,
+    html.day-mode .dc-prox-val { filter: brightness(0.6) saturate(1.5); }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   §9 "עוד" drawer (≤1023px, where the bottom nav opens it). Pages grouped under four headings
+   (js/mobile-ux.js), ONE scroll for the whole drawer so the profile area moves with the list
+   instead of pinning 40% of the height, the brand row stays on top, and "התנתק" sits apart from
+   "מצב יום" behind a divider. Targets ≥44px.
+   ═══════════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 1023px) {
+    .sidebar {
+        overflow-y: auto;
+        overflow-x: hidden;
+        overscroll-behavior: contain;
+    }
+    .sidebar .sidebar-header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: #0d121e;
+    }
+    .sidebar .sidebar-nav {
+        flex: none;
+        overflow: visible;
+        padding: 4px 8px 12px;
+    }
+    .sidebar .sidebar-footer { margin-top: 0; }
+
+    .mux-nav-h {
+        padding: 16px 16px 6px;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        color: #8b95a7;
+    }
+    .mux-nav-h:first-child { padding-top: 8px; }
+    .sidebar .sidebar-nav .sidebar-item { min-height: 48px; padding-block: 10px; }
+
+    .sidebar .sidebar-footer .sidebar-report-btn,
+    .sidebar .sidebar-footer .sidebar-theme-btn,
+    .sidebar .sidebar-footer .sidebar-logout { min-height: 48px; }
+    .sidebar .sidebar-tz-btn { min-height: 44px; min-width: 64px; }
+    .sidebar .sidebar-footer .sidebar-logout {
+        position: relative;
+        overflow: visible;    /* the divider sits above the button */
+        margin-top: 29px;     /* 14px space · 1px line · 14px space */
+    }
+    .sidebar .sidebar-footer .sidebar-logout::before {
+        content: '';
+        position: absolute;
+        top: -15px;
+        right: 4px;
+        left: 4px;
+        height: 1px;
+        background: rgba(255, 255, 255, 0.12);
+    }
+
+    html.day-mode .sidebar .sidebar-header { background: #f3efe2; }
+    html.day-mode .mux-nav-h { color: #5d5546; }
+    html.day-mode .sidebar .sidebar-footer .sidebar-logout::before { background: var(--border); }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   §10 Loading states (phones): calm pulsing placeholders shaped like what is coming —
+   dashboard summary + portfolio cards, the reports list, a company report (with its bar, so
+   "back" works while it loads) and the macro panels. A portfolio load that ends without data
+   shows a clear message + reload instead of a spinner that could stay up for good.
+   ═══════════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+    @keyframes mux-skel-pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.45; }
+    }
+    .mux-skel {
+        display: block;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.07);
+        animation: mux-skel-pulse 1.4s ease-in-out infinite;
+    }
+    html.day-mode .mux-skel { background: rgba(58, 50, 36, 0.09); }
+
+    /* Dashboard */
+    .summary-main.mux-skel-on .stat-value,
+    .summary-main.mux-skel-on .stat-sub {
+        color: transparent !important;
+        -webkit-text-fill-color: transparent;
+        text-shadow: none;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.07);
+        animation: mux-skel-pulse 1.4s ease-in-out infinite;
+    }
+    html.day-mode .summary-main.mux-skel-on .stat-value,
+    html.day-mode .summary-main.mux-skel-on .stat-sub { background: rgba(58, 50, 36, 0.09); }
+    .mux-skel-cards { display: flex; flex-direction: column; gap: 12px; grid-column: 1 / -1; }
+    .mux-skel-card {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 12px;
+        padding: 16px;
+        border-radius: 18px;
+        border: 1px solid var(--border);
+        background: var(--bg-card);
+    }
+    .mux-skel-t { height: 18px; width: 60%; }
+    .mux-skel-chip { height: 22px; width: 52px; border-radius: 999px; }
+    .mux-skel-stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .mux-skel-stats .mux-skel { height: 34px; }
+    .mux-load-fail { grid-column: 1 / -1; text-align: center; }
+    .mux-load-fail h3 { font-size: 16px; margin-bottom: 8px; }
+    .mux-load-fail p { font-size: 13px; line-height: 1.6; color: var(--text-secondary); margin: 0 auto 16px; max-width: 320px; }
+    .mux-load-fail .onboard-cta { min-height: 48px; padding: 0 24px; }
+
+    /* Reports list */
+    .mux-skel-head { height: 22px; width: 45%; margin: 8px 0 12px; }
+    .mux-skel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .mux-skel-rcard { height: 64px; border-radius: 12px; }
+
+    /* Company report */
+    #repBody > .rep-loading.mux-rep-skel { display: block; padding: 0; }
+    .mux-skel-links { display: flex; gap: 8px; margin-bottom: 14px; }
+    .mux-skel-links .mux-skel { height: 44px; width: 120px; border-radius: 999px; }
+    .mux-skel-line { height: 16px; width: 70%; margin-bottom: 12px; }
+    .mux-skel-score { height: 64px; margin-bottom: 14px; border-radius: 18px; }
+    .mux-skel-figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 20px; }
+    .mux-skel-figs .mux-skel { height: 70px; border-radius: 12px; }
+    .mux-skel-rows { display: flex; flex-direction: column; gap: 8px; }
+    .mux-skel-rows .mux-skel { height: 36px; border-radius: 8px; }
+
+    /* Macro: the sized "טוען…" panels (calendar, news, refresh) become placeholder rows; the
+       text stays for screen readers. */
+    #macroPage .macro-loading {
+        color: transparent;
+        border-radius: 14px;
+        background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.07) 0 72px, transparent 72px 84px);
+        animation: mux-skel-pulse 1.4s ease-in-out infinite;
+    }
+    #macroPage .macro-loading:not([style*="min-height"]) { min-height: 420px; }
+    #macroPage .macro-loading .spinner { display: none; }
+    #macroPage .macro-loading * { color: transparent !important; }
+    html.day-mode #macroPage .macro-loading {
+        background: repeating-linear-gradient(to bottom, rgba(58, 50, 36, 0.09) 0 72px, transparent 72px 84px);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .mux-skel,
+        .summary-main.mux-skel-on .stat-value,
+        .summary-main.mux-skel-on .stat-sub,
+        #macroPage .macro-loading { animation: none; }
+    }
+}
+@media (min-width: 400px) and (max-width: 768px) {
+    .mux-skel-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+
+/* ── 11. MISC ─────────────────────────────────────────────────────────────────────────────────────
+   News: the source tabs are one row that scrolls sideways. Macro: the three indicator sections
+   (ארה״ב / ישראל / עקומות תשואה), which sat at the bottom behind pop-up rows, are tabs at the top
+   (js/macro.js _muxMacroTab; "סקירה" keeps the rest of the page). Technical: the column header sticks
+   under the app header, and the bell and TradingView buttons are 44px. App: pinch-zoom is no longer
+   blocked (index.html), so iOS fields are 16px — smaller ones make iOS zoom in when focused. */
+@media (max-width: 768px) {
+    html.is-ios :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea) {
+        font-size: 16px !important;
+    }
+
+    /* News: one row, swipe for the rest; the row runs to the screen edges so a cut-off tab shows
+       there is more. */
+    #dnTabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+        gap: 8px;
+        margin: 0 -10px 14px;
+        padding: 0 10px;
+        scroll-padding-inline: 10px;
+    }
+    #dnTabs::-webkit-scrollbar { display: none; }
+    #dnTabs .dn-tab {
+        flex: 0 0 auto;
+        min-height: 44px;
+        padding: 0 16px;
+        font-size: 13px;
+        white-space: nowrap;
+    }
+
+    /* Macro tabs: a segmented bar that stays under the header while the page scrolls. */
+    #macroPage .mux-mtabs {
+        display: flex;
+        position: sticky;
+        top: 57px;
+        z-index: 20;
+        gap: 4px;
+        margin: -12px -10px 12px;
+        padding: 8px 10px;
+        background: var(--bg-primary);
+        border-bottom: 1px solid var(--border);
+    }
+    #macroPage .mux-mtab {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 44px;
+        padding: 0 8px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.03);
+        color: #cbd5e1;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 800;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+    #macroPage .mux-mtab[aria-selected="true"] {
+        color: var(--accent-blue);
+        background: rgba(0, 229, 255, 0.1);
+        border-color: rgba(0, 229, 255, 0.5);
+    }
+    html.day-mode #macroPage .mux-mtab { color: #3a3224; background: rgba(58, 50, 36, 0.04); }
+    html.day-mode #macroPage .mux-mtab[aria-selected="true"] { color: #fff; background: #0369a1; border-color: #0369a1; }
+    /* סקירה (no data-mux-mtab): everything except the three indicator sections. */
+    #macroPage:not([data-mux-mtab]) #macroTabContent > .mcoll { display: none; }
+    /* A section tab: only that section, open in place (no pop-up row). */
+    #macroPage[data-mux-mtab] .macro-content > :not(.mux-mtabs):not(#macroTabContent),
+    #macroPage[data-mux-mtab] #macroTabContent > * { display: none; }
+    #macroPage[data-mux-mtab="us"] #macroTabContent > .macro-section-us,
+    #macroPage[data-mux-mtab="il"] #macroTabContent > .macro-section-il,
+    #macroPage[data-mux-mtab="yc"] #macroTabContent > .macro-section-yc { display: block; }
+    #macroPage[data-mux-mtab] .mcoll > .mcoll-head { display: none; }
+    #macroPage[data-mux-mtab] .mcoll > .mcoll-body { display: block; }
+    /* Open in place, the section drops its own card frame (the pop-up had none) so the indicator
+       cards and curves get the full width. */
+    #macroPage[data-mux-mtab] #macroTabContent > .mcoll {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: none !important;
+    }
+    #macroPage .ec-tab { min-height: 44px; }
+
+    /* Technical: the column header sticks below the 56px header (it sat behind it at top 0). */
+    #technicalPage .tech-table thead th { top: 57px; }
+    /* Name cell: ticker + bell on one 44px line, TradingView on a second 44px line; the visible chip
+       stays small (drawn by ::before) while the link itself is the full 44px target. */
+    #technicalPage .tech-table td.risk-td-name { padding-top: 0; padding-bottom: 0; }
+    #technicalPage .tech-name-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
+    #technicalPage .tech-name-row { justify-content: flex-start; gap: 0; min-height: 44px; width: auto; }
+    #technicalPage .gold-bell-btn {
+        width: 44px;
+        height: 44px;
+        flex: 0 0 44px;
+        justify-content: center;
+        padding: 0;
+        margin: 0;
+        border-radius: 12px;
+    }
+    #technicalPage .gold-bell-btn .gb-ico { width: 18px; height: 18px; }
+    #technicalPage .tech-tv {
+        position: relative;
+        z-index: 0;
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0 8px;
+        background: none;
+        border: 0;
+    }
+    #technicalPage .tech-tv::before {
+        content: "";
+        position: absolute;
+        inset: 8px 0;
+        z-index: -1;
+        border-radius: 7px;
+        background: rgba(138, 180, 248, 0.1);
+        border: 1px solid rgba(138, 180, 248, 0.3);
+    }
+    html.day-mode #technicalPage .tech-tv { background: none; }
+    html.day-mode #technicalPage .tech-tv::before { background: rgba(3, 105, 161, 0.07); border-color: rgba(3, 105, 161, 0.4); }
+    /* The app layer adds a hit-slop around both; at 44px each it would only overlap the other one. */
+    #technicalPage .gold-bell-btn::after,
+    #technicalPage .tech-tv::after { display: none; }
+
+    /* The remaining small controls on these screens. */
+    .tech-mkt-btn,
+    .tech-chips .dn-tab,
+    .mrail > .mrail-btn,
+    .mrail + .mrail-btn,
+    .msheet-btn,
+    .fw-to-options,
+    .gm-detail-btn,
+    .rep-peers-btn,
+    .dn-x-add-btn { min-height: 44px; }
+    .rep-earn-actions .qw-earn-btn { display: inline-flex; align-items: center; min-height: 44px; }
+    .fw-to-options { height: auto; }
+    /* Headlines that open the article, and the news "open the original image" link. */
+    #macroPage a.gm-text { display: flex; align-items: center; min-height: 44px; }
+    .dn-att { display: inline-flex; align-items: center; min-height: 44px; margin-top: 0; }
+    html.day-mode .dn-x-add-btn { color: #155e75; }
+
+    /* In the app, css/app.css sets a few labels to 10–10.5px; the 11px floor holds there too. */
+    html.is-app body :is(.risk-badge, .card-footer-label, .alloc-price, .risk-ref-label, .lhe-tm-ghead, .dn-tab-n, .ov-cell-sub, .ov-curbar-label) {
+        font-size: 11px !important;
+    }
+    html.is-app body .ov-hero-kpis .ov-kpi-label { font-size: 11px !important; }
+}

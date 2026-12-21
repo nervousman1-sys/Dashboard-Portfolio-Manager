@@ -652,7 +652,8 @@ function _applyFxQuote(q) {
     if (rateEl) rateEl.textContent = `${rate.toFixed(3)} ₪`;  // number first, ₪ on the right
     if (chgEl) {
         const up = chgPct >= 0.005, down = chgPct <= -0.005;
-        chgEl.textContent = `${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}% ${down ? '· השקל מתחזק' : up ? '· השקל נחלש' : ''}`;
+        // number isolated LTR on phones (span.num — css/mobile-ux.css), so the sign stays on its left
+        chgEl.innerHTML = `<span class="num">${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%</span> ${down ? '· השקל מתחזק' : up ? '· השקל נחלש' : ''}`;
         chgEl.className = `qw-fx-chg ${down ? 'positive' : up ? 'negative' : ''}`;
     }
 

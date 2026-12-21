@@ -331,11 +331,19 @@ function _setActiveNav(section) {
     const activeItem = document.querySelector(`.sidebar-item[data-nav="${section}"]`);
     if (activeItem) activeItem.classList.add('active');
 
-    // Mobile bottom nav — dashboard button active state
-    document.querySelectorAll('.mobile-nav-btn[data-nav]').forEach(btn => {
+    // Mobile bottom nav — the button for the current screen. Screens that have no button of their own
+    // (reached from the full menu) light "עוד", so the bar always shows where you are.
+    const navKey = section === 'portfolio' ? 'dashboard' : section;
+    const navBtns = document.querySelectorAll('.mobile-nav-btn[data-nav]');
+    const hasOwn = Array.prototype.some.call(navBtns, b => b.getAttribute('data-nav') === navKey);
+    navBtns.forEach(btn => {
         const nav = btn.getAttribute('data-nav');
-        btn.classList.toggle('active', nav === section || (section === 'portfolio' && nav === 'dashboard'));
+        const on = hasOwn ? nav === navKey : nav === 'more';
+        btn.classList.toggle('active', on);
+        if (on) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
     });
+    // Current screen on <html data-nav> — phone CSS keys the dashboard-only "+" button on it.
+    document.documentElement.setAttribute('data-nav', navKey);
 }
 
 // ── Sync sidebar active state when macro page is opened/closed externally ──

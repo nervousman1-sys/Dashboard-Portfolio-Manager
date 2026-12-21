@@ -107,7 +107,7 @@ html.is-app .risk-ref-label { font-size: 10px !important; }
 html.is-app .alloc-price,
 html.is-app .card-footer-label { font-size: 10.5px !important; }
 html.is-app .mobile-nav-btn span,
-html.is-app #mobileMenuLabel { font-size: 10px !important; }
+html.is-app #mobileMenuLabel { font-size: 12px !important; }
 html.is-app .lhe-tm-ghead { font-size: 10px !important; }
 
 /* Touch targets. Neighbouring controls sit only ~8px apart (e.g. ערוך / מחק תיק), so hit areas must
@@ -168,4 +168,5 @@ html.is-android .pa-modal-x,
 html.is-android .msheet-close,
 html.is-android .mcoll-modal-x,
 html.is-android .full-list-close-btn,
-html.is-android .fs-mob-x { display: none !important; }
+html.is-android .fs-mob-x,
+html.is-android .mux-sheet-x { display: none !important; }

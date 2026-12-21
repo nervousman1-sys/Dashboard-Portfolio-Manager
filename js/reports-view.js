@@ -131,7 +131,7 @@ function openReportsPage() {
     _repRenderShell();
     document.querySelectorAll('#repMkt .tech-mkt-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-mkt') === _repMarket));
     const search = document.getElementById('repSearch');
-    if (search) search.placeholder = _REP_MKT[_repMarket].search;
+    if (search) search.placeholder = _repSearchPh(_repMarket);
     window.scrollTo(0, 0);
     _repLoadUniverse();
     _repLoadIntel(); // 24/7 reports-agent freshness + "reported recently" strip
@@ -179,7 +179,7 @@ function _repRenderShell() {
                         <button class="tech-mkt-btn" data-mkt="il" onclick="setRepMarket('il')">ת״א 125</button>
                     </div>
                     <input type="text" id="repSearch" class="tech-search" autocomplete="off"
-                           placeholder="${(_REP_MKT[_repMarket] || _REP_MKT.sp500).search}"
+                           placeholder="${_repSearchPh(_repMarket)}"
                            oninput="_repSearch=this.value.toUpperCase().trim(); _repRenderListDebounced()" />
                     <!-- Earnings windows — LEFT end of the index-tabs bar (RTL: last = left) -->
                     <div class="rep-earn-actions">
@@ -189,7 +189,7 @@ function _repRenderShell() {
                 </div>
                 <div id="repWatchBar" class="rep-intel"${(() => { try { return localStorage.getItem('rep_watch_has') === '1' ? ' style="min-height:40px"' : ''; } catch (e) { return ''; } })()}></div>
                 <div id="repIntel" class="rep-intel"></div>
-                <div id="repBody"><div class="adv-empty">טוען רשימת חברות…</div></div>
+                <div id="repBody">${_repPhone() ? _muxRepListSkel() : '<div class="adv-empty">טוען רשימת חברות…</div>'}</div>
                 <div class="tech-foot">דו"ח נמשך בלחיצה על חברה · היסטוריה של עד 8 רבעונים · נתונים מתעדכנים אוטומטית מהדוח האחרון שהוגש · ציון 0–100 משוקלל מרווחיות, צמיחה, איתנות, תזרים ומומנטום</div>
             </div>
         </div>
@@ -204,7 +204,7 @@ function setRepMarket(mkt) {
     if (typeof updateURLState === 'function') updateURLState({ view: 'reports', mkt: _repMarket, sym: null });
     _repRenderShell();
     const search = document.getElementById('repSearch');
-    if (search) { search.placeholder = _REP_MKT[mkt].search; }
+    if (search) { search.placeholder = _repSearchPh(mkt); }
     document.querySelectorAll('#repMkt .tech-mkt-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-mkt') === mkt));
     _repLoadUniverse();
     _repLoadIntel();
@@ -268,6 +268,103 @@ function _repScoreClass(v) {
 // Debounced list render for the search box — a full board rebuild per keystroke is
 // heavy with ~2000 Russell-2000 cards; coalesce fast typing into one render.
 let _repSearchTimer = null;
+
+// ── Phone-only board helpers (css/mobile-ux.css §6). No-ops on desktop: the desktop board is unchanged. ──
+function _repPhone() { return typeof _muxPhone === 'function' && _muxPhone(); }
+// Search hint: phones get the short "חיפוש מניה, למשל NVDA" form (same example per market).
+function _repSearchPh(mkt) {
+    const s = (_REP_MKT[mkt] || _REP_MKT.sp500).search;
+    if (!_repPhone()) return s;
+    const m = s.match(/למשל:\s*([^)\s]+)/);
+    return 'חיפוש מניה, למשל ' + (m ? m[1] : 'NVDA');
+}
+const _MUX_REP_CAP = 8;                 // stocks shown per sector before "הצג עוד"
+const _muxRepOpen = new Set();          // sectors the user expanded (market:sector) — kept across re-renders
+function _muxRepSort() { try { return localStorage.getItem('rep_sort_m') === 'score' ? 'score' : 'az'; } catch (e) { return 'az'; } }
+function _muxRepSetSort(v) {
+    try { localStorage.setItem('rep_sort_m', v === 'score' ? 'score' : 'az'); } catch (e) { /* ignore */ }
+    _repRenderList();
+}
+function _muxRepMore(btn) {
+    const g = btn && btn.closest('.rep-sector-group');
+    if (!g) return;
+    g.classList.remove('mux-capped');
+    if (g.dataset.muxKey) _muxRepOpen.add(g.dataset.muxKey);
+    btn.remove();
+}
+function _muxRepJump(i, chip) {
+    const g = document.getElementById('muxRepSec' + i);
+    if (!g) return;
+    const nav = chip && chip.parentElement;
+    if (nav) {
+        nav.querySelectorAll('.mux-rep-secchip').forEach(c => { const on = c === chip; c.classList.toggle('on', on); c.setAttribute('aria-current', on ? 'true' : 'false'); });
+        const cr = chip.getBoundingClientRect(), nr = nav.getBoundingClientRect();
+        nav.scrollLeft += (cr.left + cr.width / 2) - (nr.left + nr.width / 2);
+    }
+    g.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    // Sector groups lay out lazily (content-visibility) — settle on the exact spot once they have.
+    setTimeout(() => g.scrollIntoView({ block: 'start' }), 650);
+}
+// Phone-only company report (css/mobile-ux.css §7): the key-parameters table is split into
+// foldable groups; "רווחיות" starts open and the choice is kept while the tab is open.
+const _muxRepGrpOpen = new Set(['p']);
+let _muxRepListY = 0;                  // list scroll position, restored on "back" (phones)
+let _muxRepOpenSeq = 0;                // latest openReportDetail call — an older one must not render
+// Market cap in a readable unit for display only: $4.91T instead of $4908.42B.
+function _muxFmtCap(v, cur) {
+    if (v == null || isNaN(v) || Math.abs(v) < 1e12) return _repFmtMoney(v, cur);
+    return `${v < 0 ? '-' : ''}${cur || '$'}${(Math.abs(v) / 1e12).toFixed(2)}T`;
+}
+function _muxRepGrp(btn) {
+    const tb = btn && btn.closest('tbody');
+    if (!tb) return;
+    const open = !tb.classList.contains('mux-open');
+    tb.classList.toggle('mux-open', open);
+    btn.setAttribute('aria-expanded', String(open));
+    if (open) _muxRepGrpOpen.add(tb.dataset.grp); else _muxRepGrpOpen.delete(tb.dataset.grp);
+}
+// Sticky company bar (back · name + ticker · score · star) and the small links row under it.
+function _muxRepBarHtml(m, scoreVal) {
+    const sym = m.symbol;
+    const disp = sym.replace(/\.TA$/, '');
+    const on = _repIsWatched(sym);
+    const sc = scoreVal != null
+        ? `<span class="mux-rep-score rep-card-score ${_repScoreClass(scoreVal)}"><span class="mux-vh">ציון הדו"ח </span>${scoreVal}</span>`
+        : '';
+    return `<div class="mux-rep-bar">
+            <button type="button" class="mux-rep-back" onclick="backToReportsList()" aria-label="חזרה לרשימה"><span aria-hidden="true">→</span></button>
+            <div class="mux-rep-id"><span class="mux-rep-name">${_bidiName(m.companyName || disp)}</span><span class="mux-rep-tick num">${disp}</span></div>
+            ${sc}
+            <button type="button" class="mux-rep-star${on ? ' on' : ''}" data-rep-star="${sym}" onclick="_repToggleWatch('${sym}')" aria-label="מעקב אחרי ${disp}" aria-pressed="${on}"><span aria-hidden="true">★</span></button>
+        </div>`;
+}
+// Loading placeholders (css/mobile-ux.css §10). The report one already carries the company bar,
+// so "back" works while it loads (the list toolbar is hidden on phones once a report opens).
+function _muxRepListSkel() {
+    return '<div class="mux-skel-list" role="status"><span class="mux-vh">טוען רשימת חברות…</span>'
+        + '<span class="mux-skel mux-skel-head"></span><div class="mux-skel-grid">'
+        + '<span class="mux-skel mux-skel-rcard"></span>'.repeat(8) + '</div></div>';
+}
+function _muxRepLoadingHtml(symbol) {
+    const disp = symbol.replace(/\.TA$/, '');
+    const n = (k, cls) => ('<span class="mux-skel' + (cls ? ' ' + cls : '') + '"></span>').repeat(k);
+    return `<div class="rep-loading mux-rep-skel" role="status">
+        <div class="mux-rep-bar">
+            <button type="button" class="mux-rep-back" onclick="backToReportsList()" aria-label="חזרה לרשימה"><span aria-hidden="true">→</span></button>
+            <div class="mux-rep-id"><span class="mux-rep-name num">${disp}</span><span class="mux-vh">טוען דו"ח…</span></div>
+        </div>
+        <div class="mux-skel-links">${n(2)}</div>
+        ${n(1, 'mux-skel-line')}${n(1, 'mux-skel-score')}
+        <div class="mux-skel-figs">${n(6)}</div>
+        <div class="mux-skel-rows">${n(7)}</div>
+    </div>`;
+}
+function _muxRepLinksHtml(sym) {
+    return `<div class="mux-rep-links">
+            <button type="button" class="mux-rep-link" onclick="openTechnicalForTicker('${sym}')">📈 ניתוח טכני</button>
+            <button type="button" class="mux-rep-link" onclick="_repOpenWebsite('${sym}', this)">🔗 אתר החברה</button>
+        </div>`;
+}
 function _repRenderListDebounced() {
     if (_repSearchTimer) clearTimeout(_repSearchTimer);
     _repSearchTimer = setTimeout(() => { _repSearchTimer = null; _repRenderList(); }, 160);
@@ -279,7 +376,7 @@ function _repRenderList() {
     const body = document.getElementById('repBody');
     const uni = _repUniverse[_repMarket];
     if (!body) return;
-    if (!uni) { body.innerHTML = '<div class="adv-empty">טוען רשימת חברות…</div>'; return; }
+    if (!uni) { body.innerHTML = _repPhone() ? _muxRepListSkel() : '<div class="adv-empty">טוען רשימת חברות…</div>'; return; }
 
     _repSyncSupabaseReports(_repMarket); // pull the 24/7 reports-agent's fresh scores (once per market)
     const scores = _repScoreCache();
@@ -292,6 +389,12 @@ function _repRenderList() {
     // lightweight buttons render fine; a report is only fetched when one is clicked.
     const CAP = 2000;
     list = list.slice(0, CAP);
+    const _ph = _repPhone();
+    const _bySc = _ph && _muxRepSort() === 'score';
+    if (_bySc) {
+        const sc = (t) => (scores[t] && scores[t].score != null) ? scores[t].score : -1;
+        list.sort((a, b) => (sc(b) - sc(a)) || a.localeCompare(b));
+    }
 
     const cardHtml = (t) => {
         const disp = _repMarket === 'il' ? t.replace(/\.TA$/, '') : t;
@@ -317,14 +420,32 @@ function _repRenderList() {
         // blocks (e.g. 'Energy'), which would otherwise render the same group twice.
         const order = [...new Set([..._REP_SECTOR_ORDER.filter(s => groups[s]), ...Object.keys(groups).filter(s => s !== '__other' && !_REP_SECTOR_ORDER.includes(s)).sort()])];
         if (groups['__other']) order.push('__other');
-        listHtml = order.map(sec => {
-            const he = sec === '__other' ? 'אחר' : (_REP_SECTOR_HE[sec] || sec);
+        const heOf = (sec) => sec === '__other' ? 'אחר' : (_REP_SECTOR_HE[sec] || sec);
+        listHtml = order.map((sec, i) => {
+            const he = heOf(sec);
             const cards = groups[sec].map(cardHtml).join('');
-            return `<div class="rep-sector-group">
+            // Phone: 8 per sector + "הצג עוד" (not while searching — then every match shows).
+            const key = (_repMarket + ':' + sec).replace(/"/g, '');
+            const capped = _ph && !_repSearch && groups[sec].length > _MUX_REP_CAP && !_muxRepOpen.has(key);
+            return `<div class="rep-sector-group${capped ? ' mux-capped' : ''}"${_ph ? ` id="muxRepSec${i}" data-mux-key="${key}"` : ''}>
                 <div class="rep-sector-head">${he} <span class="rep-sector-count">${groups[sec].length}</span></div>
                 <div class="rep-grid">${cards}</div>
+                ${capped ? `<button type="button" class="mux-rep-more" onclick="_muxRepMore(this)">הצג עוד ${groups[sec].length - _MUX_REP_CAP} ב${he}</button>` : ''}
             </div>`;
         }).join('');
+        if (_ph && list.length) {
+            // Sticky sector chips (jump to a sector) + sort + a one-line legend for the score and ▲.
+            const chips = order.length > 1 ? `<nav class="mux-rep-secnav" aria-label="קפיצה לסקטור">${order.map((sec, i) =>
+                `<button type="button" class="mux-rep-secchip" onclick="_muxRepJump(${i}, this)">${heOf(sec)} <span class="mux-rep-secn">${groups[sec].length}</span></button>`).join('')}</nav>` : '';
+            listHtml = `<div class="mux-rep-tools">
+                    <div class="mux-rep-sort" role="group" aria-label="מיון">
+                        <span class="mux-rep-sort-lbl">מיון:</span>
+                        <button type="button" class="mux-seg${_bySc ? '' : ' on'}" aria-pressed="${_bySc ? 'false' : 'true'}" onclick="_muxRepSetSort('az')">לפי שם</button>
+                        <button type="button" class="mux-seg${_bySc ? ' on' : ''}" aria-pressed="${_bySc ? 'true' : 'false'}" onclick="_muxRepSetSort('score')">לפי ציון</button>
+                    </div>
+                    <p class="mux-rep-legend">ציון <span class="num">0–100</span>: רווחיות, צמיחה, איתנות, תזרים ומומנטום · <span class="rep-card-beat" aria-hidden="true">▲</span> שיפור מהדוח הקודם</p>
+                </div>${chips}${listHtml}`;
+        }
         if (!list.length) listHtml = `<div class="adv-empty">אין חברות שתואמות "${_repSearch}".</div>`;
     } else {
         listHtml = `<div class="rep-grid">${list.map(cardHtml).join('') || `<div class="adv-empty">אין חברות שתואמות "${_repSearch}".</div>`}</div>`;
@@ -386,6 +507,8 @@ async function _repSyncSupabaseReports(market) {
                     if (slot && !slot.innerHTML) slot.innerHTML = '<span class="rep-card-beat" title="שיפור מול תקופה קודמת">▲</span>';
                 }
             }
+            // Phone board sorted by score: re-order now that the fresh scores are in.
+            if (_repPhone() && _muxRepSort() === 'score') _repRenderList();
         }
     } catch (e) { _repSbSyncedAt[dbMkt] = 0; }
 }
@@ -505,7 +628,11 @@ async function _repToggleWatch(symbol) {
     if (db) { const on = _repWatch.has(symbol); db.classList.toggle('on', on); db.innerHTML = on ? '★ במעקב' : '☆ הוסף למעקב'; }
 }
 function _repRefreshStars() {
-    document.querySelectorAll('[data-rep-star]').forEach(el => el.classList.toggle('on', _repWatch.has(el.getAttribute('data-rep-star'))));
+    document.querySelectorAll('[data-rep-star]').forEach(el => {
+        const on = _repWatch.has(el.getAttribute('data-rep-star'));
+        el.classList.toggle('on', on);
+        if (el.hasAttribute('aria-pressed')) el.setAttribute('aria-pressed', String(on)); // phone report bar star
+    });
 }
 // Add several symbols to the watchlist at once under a GROUP label (e.g. a custom-ETF
 // basket from the correlation builder). Skips already-watched names. Real Supabase insert.
@@ -1359,11 +1486,19 @@ function _repRenderReport(symbol, report, ctx) {
 
 // ── Detail: fetch report on demand → engine → render ──
 async function openReportDetail(symbol) {
+    // Phones: the report opens at its top (the list toolbar is hidden there), and "back" returns
+    // to the same spot in the list.
+    if (_repPhone()) {
+        if (_repView === 'list') _muxRepListY = window.scrollY || 0;
+        window.scrollTo(0, 0);
+    }
     _repView = 'detail';
+    const _seq = ++_muxRepOpenSeq;
     _repDestroyCharts();
     if (typeof updateURLState === 'function') updateURLState({ view: 'reports', mkt: _repMarket, sym: symbol });
     const body = document.getElementById('repBody');
-    if (body) body.innerHTML = `<div class="rep-loading"><div class="rep-spinner"></div><span>טוען דו"ח עבור ${symbol.replace(/\.TA$/, '')}…</span></div>`;
+    if (body) body.innerHTML = _repPhone() ? _muxRepLoadingHtml(symbol)
+        : `<div class="rep-loading"><div class="rep-spinner"></div><span>טוען דו"ח עבור ${symbol.replace(/\.TA$/, '')}…</span></div>`;
 
     try {
         // rv bumped when the report shape changes — also busts the 6h CDN cache of stale responses.
@@ -1374,6 +1509,8 @@ async function openReportDetail(symbol) {
             _repFetchReportedDate(symbol),
             _repFetchLiveQuote(symbol),
         ]);
+        // Phones: "back" (or another company) was tapped while this report loaded — keep that screen.
+        if (_repPhone() && (_repView !== 'detail' || _seq !== _muxRepOpenSeq)) return;
         let liveReport = null;
         if (liveRes && liveRes.ok) { liveReport = await liveRes.json().catch(() => null); }
         const liveOk = liveReport && Array.isArray(liveReport.quarters) && liveReport.quarters.length;
@@ -1421,6 +1558,7 @@ function backToReportsList() {
     _repDestroyCharts();
     if (typeof updateURLState === 'function') updateURLState({ view: 'reports', mkt: _repMarket, sym: null });
     _repRenderList();
+    if (_repPhone() && _muxRepListY) { const y = _muxRepListY; requestAnimationFrame(() => window.scrollTo(0, y)); }
     if (typeof _erReopenAfterReport === 'function') _erReopenAfterReport(); // reopen the earnings modal if we came from it
 }
 
@@ -1478,7 +1616,7 @@ function _repSyncToURL() {
         _repView = 'list';
         _repRenderShell();
         document.querySelectorAll('#repMkt .tech-mkt-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-mkt') === mkt));
-        const search = document.getElementById('repSearch'); if (search) search.placeholder = _REP_MKT[mkt].search;
+        const search = document.getElementById('repSearch'); if (search) search.placeholder = _repSearchPh(mkt);
         _repLoadUniverse();
     }
     if (sym) {
@@ -1720,9 +1858,10 @@ function _repRenderDetail(m) {
         const il = m.market === 'il' || /\.TA$/.test(m.symbol || '');
         body.innerHTML = `
         <div class="rep-detail" dir="rtl">
+            ${_repPhone() ? _muxRepBarHtml(m, null) : ''}
             <div class="rep-detail-top"><button class="macro-back-btn" onclick="backToReportsList()">→ חזרה לרשימה</button></div>
             <div class="rep-head"><div class="rep-head-id">
-                <div class="rep-head-name">${m.companyName || m.symbol}</div>
+                <div class="rep-head-name">${_bidiName(m.companyName || m.symbol)}</div>
                 <div class="rep-head-sub">${m.symbol.replace(/\.TA$/, '')}${m.sector ? ' · ' + m.sector : ''}</div>
             </div></div>
             <div class="adv-empty">אין כרגע נתונים פיננסיים זמינים לחברה זו${il ? ' — הכיסוי למניות ת"א חלקי. החברה תוסתר מהרשימה ותחזור אוטומטית כשיהיו נתונים.' : '.'}</div>
@@ -1734,8 +1873,15 @@ function _repRenderDetail(m) {
     const rows = m.rows.slice(0, 4); // up to 4 latest quarters in the table
     const score = m.score || {};
     const scoreCls = _repScoreClass(score.value);
+    const _ph = _repPhone();
 
-    const qHead = rows.map(q => `<th>${_repQuarterLabel(q)}</th>`).join('');
+    // Quarter header: desktop keeps its RTL-tuned label ("Q3 26'"); phones show the plain left-to-right
+    // "Q3 '26" in an isolated run (css/mobile-ux.css swaps the two spans at ≤768px).
+    const qHead = rows.map(q => {
+        const lbl = _repQuarterLabel(q);
+        const ltr = String(lbl).replace(/^(\S+) (\d\d)'$/, "$1 '$2");
+        return `<th><span class="mux-desk">${lbl}</span><span class="mux-mob num">${ltr}</span></th>`;
+    }).join('');
 
     const metricRow = (label, fmt, key, deltaKey, hint) => {
         // Skip a row entirely when the metric is empty across ALL shown quarters
@@ -1750,14 +1896,14 @@ function _repRenderDetail(m) {
             const nc = deltaKey ? q[deltaKey + 'NC'] : null;
             // A change the sanity guard rejected (> 300% or a sign flip) → "לא בר השוואה" + why.
             const dTxt = d != null
-                ? `<span class="rep-delta ${_repDeltaClass(d)}" title="שינוי לעומת הרבעון המקביל אשתקד (YoY)">${_repFmtPct(d, true)} <span class="rep-delta-ref">אשתקד</span></span>`
+                ? `<span class="rep-delta ${_repDeltaClass(d)}" title="שינוי לעומת הרבעון המקביל אשתקד (YoY)">${_bidiNum(_repFmtPct(d, true))} <span class="rep-delta-ref">אשתקד</span></span>`
                 : (nc ? `<span class="rep-delta rep-nc" title="${_repEsc(San ? San.ncTooltip(nc, q[deltaKey + 'NCRaw']) : '')}">${San ? San.NC_LABEL : 'לא בר השוואה'}</span>` : '');
-            return `<td>${val}${dTxt}</td>`;
+            return `<td>${/</.test(String(val)) ? val : _bidiNum(val)}${dTxt}</td>`;
         }).join('');
         return `<tr><td class="rep-metric-name">${label}${hint ? `<span class="rep-hint" title="${hint}">ⓘ</span>` : ''}</td>${cells}</tr>`;
     };
 
-    const fmM = (v) => _repFmtMoney(v, cur);
+    const fmM = (v) => _ph ? _muxFmtCap(v, cur) : _repFmtMoney(v, cur); // phones: $3.91T, not $3912.45B
     const fmP = (v) => _repFmtPct(v);
     const fmR = (v) => _repFmtRatio(v);
     const fmE = (v) => v == null || isNaN(v) ? '—' : `${cur}${v.toFixed(2)}`;
@@ -1802,8 +1948,52 @@ function _repRenderDetail(m) {
         ? kp.map(p => `<li class="rep-kp rep-kp-${p.tone}"><span class="rep-kp-dot"></span>${p.he}</li>`).join('')
         : '<li class="rep-kp rep-kp-neutral"><span class="rep-kp-dot"></span>אין מספיק נתונים להפקת נקודות מפתח.</li>';
 
+    // Key-parameters rows: [group, html]. Desktop renders them in this order as one body; phones
+    // split them into foldable groups — p רווחיות · b מאזן · c תזרים.
+    const _rowDefs = [
+        ['p', metricRow('הכנסות', fmM, 'revenue', 'yoyRevenue')],
+        ['p', metricRow('רווח גולמי', fmM, 'grossProfit')],
+        ['p', metricRow('שולי רווח גולמי', fmP, 'grossMargin', null, 'רווח גולמי כאחוז מההכנסות')],
+        ['p', metricRow('רווח תפעולי', fmM, 'operatingIncome')],
+        ['p', metricRow('שולי רווח תפעולי', fmP, 'operatingMargin', null, 'רווח תפעולי כאחוז מההכנסות')],
+        ['p', metricRow('EBITDA', fmM, 'ebitda', null, 'רווח לפני ריבית, מס, פחת והפחתות — רווחיות תפעולית-תזרימית')],
+        ['p', metricRow('שולי EBITDA', fmP, 'ebitdaMargin', null, 'EBITDA כאחוז מההכנסות')],
+        ['p', metricRow('רווח נקי', fmM, 'netIncome', 'yoyNetIncome')],
+        ['p', metricRow('שולי רווח נקי', fmP, 'netMargin', null, 'רווח נקי כאחוז מההכנסות')],
+        ['p', metricRow('רווח למניה (EPS)', fmE, 'eps', 'yoyEps')],
+        ['b', metricRow('הון עצמי', fmM, 'totalEquity')],
+        ['b', metricRow('סך התחייבויות', fmM, 'totalLiabilities')],
+        ['b', metricRow('מזומן ושווי מזומן', fmM, 'cash')],
+        ['b', metricRow('מזומן + ני"ע סחירים', fmM, 'cashAndShortTermInvestments', null, 'מזומן, שווי מזומן והשקעות לזמן קצר (ניירות ערך סחירים)')],
+        ['b', metricRow('השקעות לזמן ארוך', fmM, 'longTermInvestments', null, 'ניירות ערך והשקעות שמועד מימושם מעל שנה — אינם נכללים בחוב נטו')],
+        ['b', metricRow('חוב פיננסי', fmDebt, 'financialDebt', null, 'הלוואות, אגרות חוב ונייר ערך מסחרי — ללא התחייבויות חכירה')],
+        ['b', metricRow('התחייבויות חכירה', fmM, 'leaseLiabilities', null, 'התחייבויות בגין חכירות (משרדים, מתקנים) — מוצגות בנפרד מהחוב הפיננסי')],
+        ['b', metricRow('חוב נטו', fmM, 'netDebt', null, 'חוב פיננסי פחות מזומן, שווי מזומן והשקעות לזמן קצר (ערך שלילי = עודף מזומן)')],
+        ['b', metricRow('הון חוזר', fmM, 'workingCapital', null, 'נכסים שוטפים פחות התחייבויות שוטפות')],
+        ['b', metricRow('יחס שוטף', fmR, 'currentRatio', null, 'נכסים שוטפים / התחייבויות שוטפות')],
+        ['p', metricRow('תשואה על ההון (ROE)', fmP, 'roe', null, 'רווח נקי רבעוני חלקי ההון העצמי')],
+        ['b', metricRow('מינוף (חוב/הון)', fmDE, 'debtToEquity', null, 'חוב פיננסי חלקי הון עצמי (ללא התחייבויות חכירה)')],
+        ['c', metricRow('תזרים תפעולי', fmM, 'operatingCashFlow')],
+        ['c', metricRow('תזרים חופשי (FCF)', fmM, 'fcf', null, 'תזרים תפעולי פחות השקעות הוניות')],
+        ['c', metricRow('שולי FCF', fmP, 'fcfMargin', null, 'תזרים חופשי חלקי הכנסות')],
+        ['c', metricRow('RPO', fmRpo, 'rpo', null, 'צבר הזמנות חוזי — ערך העסקאות שנחתמו וטרם הוכרו כהכנסה (דיווח SEC)')],
+    ];
+    const _GRP_T = { p: 'רווחיות', b: 'מאזן', c: 'תזרים' };
+    const tableBody = !_ph
+        ? `<tbody>${_rowDefs.map(r => r[1]).join('')}</tbody>`
+        : ['p', 'b', 'c'].map(g => {
+            const rs = _rowDefs.filter(r => r[0] === g && r[1]).map(r => r[1]);
+            if (!rs.length) return '';
+            const open = _muxRepGrpOpen.has(g);
+            return `<tbody class="mux-grp${open ? ' mux-open' : ''}" data-grp="${g}">
+                <tr class="mux-grp-h"><th colspan="${rows.length + 1}" scope="rowgroup"><button type="button" class="mux-grp-btn" aria-expanded="${open}" onclick="_muxRepGrp(this)"><span class="mux-grp-t">${_GRP_T[g]}</span><span class="mux-grp-n">${rs.length} פרמטרים</span><span class="mux-chev" aria-hidden="true">▾</span></button></th></tr>
+                ${rs.join('')}
+            </tbody>`;
+        }).join('');
+
     body.innerHTML = `
     <div class="rep-detail" dir="rtl">
+        ${_ph ? _muxRepBarHtml(m, score.value) + _muxRepLinksHtml(m.symbol) : ''}
         <div class="rep-detail-top">
             <button class="macro-back-btn" onclick="backToReportsList()">→ חזרה לרשימה</button>
             <button class="rep-watch-btn ${_repIsWatched(m.symbol) ? 'on' : ''}" id="repWatchDetailBtn" onclick="_repToggleWatch('${m.symbol}')">${_repIsWatched(m.symbol) ? '★ במעקב' : '☆ הוסף למעקב'}</button>
@@ -1813,8 +2003,8 @@ function _repRenderDetail(m) {
 
         <div class="rep-head">
             <div class="rep-head-id">
-                <div class="rep-head-name">${m.companyName || m.symbol}</div>
-                <div class="rep-head-sub">${m.symbol.replace(/\.TA$/, '')}${m.sector ? ' · ' + m.sector : ''}</div>
+                <div class="rep-head-name">${_bidiName(m.companyName || m.symbol)}</div>
+                <div class="rep-head-sub">${_ph ? (m.sector || '') : m.symbol.replace(/\.TA$/, '') + (m.sector ? ' · ' + m.sector : '')}</div>
                 ${datesHtml}
                 <div class="rep-head-badges">${beatBadge}${m.source === 'yahoo' ? '<span class="rep-badge rep-badge-src">מקור: Yahoo</span>' : ''}</div>
                 ${staleHtml}
@@ -1827,7 +2017,7 @@ function _repRenderDetail(m) {
         </div>
 
         <div class="rep-keyfigs">
-            ${keyFig('שווי שוק', _repFmtMoney(m.marketCap, cur))}
+            ${keyFig('שווי שוק', _ph ? _muxFmtCap(m.marketCap, cur) : _repFmtMoney(m.marketCap, cur))}
             ${keyFig('מחיר', priceHtml)}
             ${keyFig('מכפיל רווח (P/E)', _repFmtRatio(v.peTrailing, 1))}
             ${keyFig('מכפיל הון (P/B)', _repFmtRatio(v.pb, 2))}
@@ -1887,34 +2077,7 @@ function _repRenderDetail(m) {
         <div class="risk-table-scroll">
         <table class="risk-table rep-table">
             <thead><tr><th class="rep-metric-name">פרמטר</th>${qHead}</tr></thead>
-            <tbody>
-                ${metricRow('הכנסות', fmM, 'revenue', 'yoyRevenue')}
-                ${metricRow('רווח גולמי', fmM, 'grossProfit')}
-                ${metricRow('שולי רווח גולמי', fmP, 'grossMargin', null, 'רווח גולמי כאחוז מההכנסות')}
-                ${metricRow('רווח תפעולי', fmM, 'operatingIncome')}
-                ${metricRow('שולי רווח תפעולי', fmP, 'operatingMargin', null, 'רווח תפעולי כאחוז מההכנסות')}
-                ${metricRow('EBITDA', fmM, 'ebitda', null, 'רווח לפני ריבית, מס, פחת והפחתות — רווחיות תפעולית-תזרימית')}
-                ${metricRow('שולי EBITDA', fmP, 'ebitdaMargin', null, 'EBITDA כאחוז מההכנסות')}
-                ${metricRow('רווח נקי', fmM, 'netIncome', 'yoyNetIncome')}
-                ${metricRow('שולי רווח נקי', fmP, 'netMargin', null, 'רווח נקי כאחוז מההכנסות')}
-                ${metricRow('רווח למניה (EPS)', fmE, 'eps', 'yoyEps')}
-                ${metricRow('הון עצמי', fmM, 'totalEquity')}
-                ${metricRow('סך התחייבויות', fmM, 'totalLiabilities')}
-                ${metricRow('מזומן ושווי מזומן', fmM, 'cash')}
-                ${metricRow('מזומן + ני"ע סחירים', fmM, 'cashAndShortTermInvestments', null, 'מזומן, שווי מזומן והשקעות לזמן קצר (ניירות ערך סחירים)')}
-                ${metricRow('השקעות לזמן ארוך', fmM, 'longTermInvestments', null, 'ניירות ערך והשקעות שמועד מימושם מעל שנה — אינם נכללים בחוב נטו')}
-                ${metricRow('חוב פיננסי', fmDebt, 'financialDebt', null, 'הלוואות, אגרות חוב ונייר ערך מסחרי — ללא התחייבויות חכירה')}
-                ${metricRow('התחייבויות חכירה', fmM, 'leaseLiabilities', null, 'התחייבויות בגין חכירות (משרדים, מתקנים) — מוצגות בנפרד מהחוב הפיננסי')}
-                ${metricRow('חוב נטו', fmM, 'netDebt', null, 'חוב פיננסי פחות מזומן, שווי מזומן והשקעות לזמן קצר (ערך שלילי = עודף מזומן)')}
-                ${metricRow('הון חוזר', fmM, 'workingCapital', null, 'נכסים שוטפים פחות התחייבויות שוטפות')}
-                ${metricRow('יחס שוטף', fmR, 'currentRatio', null, 'נכסים שוטפים / התחייבויות שוטפות')}
-                ${metricRow('תשואה על ההון (ROE)', fmP, 'roe', null, 'רווח נקי רבעוני חלקי ההון העצמי')}
-                ${metricRow('מינוף (חוב/הון)', fmDE, 'debtToEquity', null, 'חוב פיננסי חלקי הון עצמי (ללא התחייבויות חכירה)')}
-                ${metricRow('תזרים תפעולי', fmM, 'operatingCashFlow')}
-                ${metricRow('תזרים חופשי (FCF)', fmM, 'fcf', null, 'תזרים תפעולי פחות השקעות הוניות')}
-                ${metricRow('שולי FCF', fmP, 'fcfMargin', null, 'תזרים חופשי חלקי הכנסות')}
-                ${metricRow('RPO', fmRpo, 'rpo', null, 'צבר הזמנות חוזי — ערך העסקאות שנחתמו וטרם הוכרו כהכנסה (דיווח SEC)')}
-            </tbody>
+            ${tableBody}
         </table>
         </div>
         <div class="rep-table-legend">▲▼ האחוז הירוק/אדום (ליד הכנסות, רווח נקי ו-EPS) = שינוי לעומת הרבעון המקביל אשתקד (YoY) · שולי הרווח (גולמי, תפעולי, EBITDA, נקי, FCF) ו-ROE הם ערך הרבעון עצמו — לא שינוי.</div>
@@ -2178,7 +2341,7 @@ function _repAiCacheKey(m) { return `rep_ai_v4_${m.symbol}_${m.asOf || 'na'}`; }
 // "what we have no data on simply doesn't appear", rather than an empty heading or a placeholder.
 function _repSetAiSec(containerId, wrapperId, html) {
     const el = document.getElementById(containerId);
-    if (el) el.innerHTML = html || '';
+    if (el) el.innerHTML = (html ? _bidiProse(html) : '') || '';
     const wrap = document.getElementById(wrapperId);
     if (wrap) wrap.style.display = (html && html.trim()) ? '' : 'none';
 }

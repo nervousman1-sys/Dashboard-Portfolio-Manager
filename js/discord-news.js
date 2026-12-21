@@ -820,6 +820,16 @@ function _dnRender() {
     tabsEl.innerHTML = ordered.map(c =>
         `<button class="dn-tab ${_dnActiveChannel === c.id ? 'active' : ''}" onclick="setDnChannel('${c.id}')">${_dnEsc(labelOf(c.name))}</button>`
     ).join('') + `<button class="dn-tab dn-tab-x ${_dnActiveChannel === '__x' ? 'active' : ''}" onclick="setDnChannel('__x')">X (טוויטר)</button>`;
+    // Phones: the tabs are one sideways-scrolling row (css/mobile-ux.css §11) — keep the active one
+    // in view (a saved choice can be the last tab). Horizontal only; the page never moves.
+    if (window.matchMedia && window.matchMedia('(max-width: 768px)').matches) {
+        const act = tabsEl.querySelector('.dn-tab.active');
+        if (act) {
+            const r = act.getBoundingClientRect(), c = tabsEl.getBoundingClientRect();
+            if (r.left < c.left) tabsEl.scrollLeft -= (c.left - r.left) + 10;
+            else if (r.right > c.right) tabsEl.scrollLeft += (r.right - c.right) + 10;
+        }
+    }
 
     // X feed is a separate source (not a Discord channel) — render it and stop.
     if (_dnActiveChannel === '__x') {

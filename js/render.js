@@ -134,6 +134,117 @@ function _clientDisplayValue(c) {
 }
 if (typeof window !== 'undefined') window._clientDisplayValue = _clientDisplayValue;
 
+// ── Bidi helpers (RTL) ──
+// A number / amount / ticker / English name inside Hebrew text is laid out by the RTL algorithm, which
+// puts a leading sign or a trailing period on the wrong side ("2.19%+", ".Apple Inc"). Wrapping the value
+// in <span class="num"> isolates it as left-to-right. The class is styled ONLY in css/mobile-ux.css
+// (phones, ≤768px); on desktop the span is inert, so desktop rendering is unchanged. Formats are untouched.
+const _HEB_RE = /[\u0590-\u05FF]/;
+function _bidiNum(s) {
+    if (s == null || s === '') return s;
+    return '<span class="num">' + s + '</span>';
+}
+// English names only (a Hebrew name stays in the RTL flow).
+function _bidiName(s) {
+    if (s == null || s === '' || _HEB_RE.test(String(s))) return s;
+    return '<span class="num">' + s + '</span>';
+}
+// Prose: wrap signed / currency values that sit inside Hebrew sentences ("+0.71%", "-6K", "$-2.24B").
+// Only text between tags is touched; a Hebrew prefix hyphen ("ב-19%", "ה-ECB") is left alone.
+function _bidiProse(html) {
+    if (html == null || html === '') return html;
+    return String(html).replace(/(<[^>]*>)|([^<]+)/g, (m, tag, text) => tag || text.replace(
+        /(^|[\s(:·—,|/])([+\-−][$₪€]?\d[\d,]*(?:\.\d+)?[%KMBTx]?|[$₪€][+\-−]?\d[\d,]*(?:\.\d+)?[KMBT]?%?)(?=$|[\s),.;:·—|/!?])/g,
+        (_, pre, val) => pre + '<span class="num">' + val + '</span>'));
+}
+if (typeof window !== 'undefined') { window._bidiNum = _bidiNum; window._bidiName = _bidiName; window._bidiProse = _bidiProse; }
+
+// ── Phone-only dashboard layout (css/mobile-ux.css). Everything below is a no-op above 768px,
+// so the desktop DOM and behaviour are exactly as before. ──
+function _muxPhone() {
+    try { return !!(window.matchMedia && window.matchMedia('(max-width: 768px)').matches); } catch (e) { return false; }
+}
+// Phone load state of the portfolio list (css/mobile-ux.css §10): 'skel' while the first fetch runs,
+// 'fail' once it ended without data (and the server never confirmed an empty account), '' otherwise.
+function _muxClientsLoadState() {
+    if (!_muxPhone() || (clients && clients.length) || window._clientsConfirmedEmpty === true) return '';
+    return window._clientsLoading === false ? 'fail' : 'skel';
+}
+function _muxCardsSkel() {
+    const card = '<div class="mux-skel-card"><span class="mux-skel mux-skel-t"></span><span class="mux-skel mux-skel-chip"></span>'
+        + '<div class="mux-skel-stats"><span class="mux-skel"></span><span class="mux-skel"></span><span class="mux-skel"></span></div></div>';
+    return '<div class="mux-skel-cards" role="status"><span class="mux-vh">טוען תיקים…</span>' + card + card + card + '</div>';
+}
+// Phone: the AUM card stays full width; the other summary cards move into one low,
+// horizontally scrolling row (a wrapper that exists only on phones).
+function _muxWrapSummary() {
+    if (!_muxPhone()) return;
+    const main = document.querySelector('#summaryBar .summary-main');
+    if (!main || main.querySelector('.mux-sum-row')) return;
+    const rest = Array.from(main.children).filter(el => el.classList.contains('stat-card')).slice(1);
+    if (!rest.length) return;
+    const row = document.createElement('div');
+    row.className = 'mux-sum-row';
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'נתוני תיקים נוספים');
+    rest.forEach(c => row.appendChild(c));
+    main.appendChild(row);
+}
+// Phone list view: each portfolio is a collapsed card; a tap opens its details in place.
+// The open set survives the periodic re-render (price refresh) so a card never snaps shut.
+const _muxOpenCards = new Set();
+function _muxToggleCard(card, id, forceOpen) {
+    if (!card) return;
+    const open = typeof forceOpen === 'boolean' ? forceOpen : !card.classList.contains('mux-open');
+    card.classList.toggle('mux-open', open);
+    if (open) _muxOpenCards.add(id); else _muxOpenCards.delete(id);
+    const t = card.querySelector('.mux-cc-toggle');
+    if (t) {
+        t.setAttribute('aria-expanded', open ? 'true' : 'false');
+        const l = t.querySelector('.mux-cc-toggle-lbl');
+        if (l) l.textContent = open ? 'הסתר פרטים' : 'הצג פרטים';
+    }
+    // The donut + sparkline were drawn while hidden (0×0) — size them now that they show.
+    if (open) requestAnimationFrame(() => card.querySelectorAll('canvas').forEach(cv => {
+        try { const ch = window.Chart && window.Chart.getChart && window.Chart.getChart(cv); if (ch) ch.resize(); } catch (e) { /* ignore */ }
+    }));
+}
+// Phone "⋯" on a portfolio card: the less-used actions (תרשים / גרף ביצועים / מחק תיק) in a bottom
+// sheet. Delete opens the existing confirmation (with the portfolio's name) — same flow as desktop.
+function _muxCardMenu(id) {
+    const c = (typeof clients !== 'undefined' && clients) ? clients.find(x => x.id === id) : null;
+    if (!c || typeof window._openMobileSheet !== 'function') return;
+    const ic = {
+        chart: '<path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/>',
+        perf: '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/>',
+        del: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>'
+    };
+    const item = (act, label, icon, cls) => `<button type="button" class="mux-menu-item${cls ? ' ' + cls : ''}" data-act="${act}">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>
+        <span>${label}</span></button>`;
+    window._openMobileSheet(c.name, `<div class="mux-menu" role="menu">
+        ${item('chart', 'תרשים', ic.chart)}${item('perf', 'גרף ביצועים', ic.perf)}${item('delete', 'מחק תיק', ic.del, 'danger')}</div>`);
+    const menu = document.querySelector('#mobileSheetWrap .mux-menu');
+    if (!menu) return;
+    menu.addEventListener('click', (ev) => {
+        const b = ev.target.closest('.mux-menu-item');
+        if (!b) return;
+        const closeBtn = document.querySelector('#mobileSheetWrap .msheet-close');
+        if (closeBtn) closeBtn.click();
+        const act = b.dataset.act;
+        if (act === 'perf') { if (typeof openFullscreenChart === 'function') openFullscreenChart(id); }
+        else if (act === 'delete') { if (typeof openMgmtModal === 'function') openMgmtModal('deleteClient', clients.find(x => x.id === id)); }
+        else if (act === 'chart') {
+            const card = document.querySelector(`#clientsGrid .client-card[data-cid="${id}"]`);
+            if (!card) return;
+            if (card.classList.contains('mux-cc')) _muxToggleCard(card, id, true);
+            const cc = card.querySelector('.chart-container') || card;
+            setTimeout(() => cc.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+        }
+    });
+}
+if (typeof window !== 'undefined') { window._muxPhone = _muxPhone; window._muxToggleCard = _muxToggleCard; window._muxWrapSummary = _muxWrapSummary; window._muxCardMenu = _muxCardMenu; }
+
 function setCurrency(currency, btn) {
     _displayCurrency = currency;
     document.querySelectorAll('.currency-btn').forEach(b => b.classList.remove('active'));
@@ -235,7 +346,7 @@ function updateRiskMiniSummary(filteredClients) {
         const ret = cb > 0 ? ((cv - cb) / cb * 100) : 0;
         const cls = ret >= 0 ? 'positive' : 'negative';
         const sgn = ret >= 0 ? '+' : '';
-        return `<span class="price-change ${cls}">${sgn}${ret.toFixed(1)}%</span>`;
+        return `<span class="price-change ${cls}">${_bidiNum(sgn + ret.toFixed(1) + '%')}</span>`;
     }
 
     el.innerHTML = `
@@ -601,9 +712,11 @@ function renderSummaryBar() {
     // Zero state: no data at all, OR active filter matches nothing
     if (!clients || clients.length === 0 || filtered.length === 0) {
         const filterLabel = filtered.length === 0 && clients.length > 0 ? 'אין תיקים תואמים לסינון' : 'Total AUM';
+        // Phones: shimmer while the first load runs; "—" (not $0) if it ended without data.
+        const _muxLs = _muxClientsLoadState();
         document.getElementById('summaryBar').innerHTML = `
-            <div class="summary-main">
-                <div class="stat-card"><span class="stat-label">סך נכסים מנוהלים</span><span class="stat-value stat-val-primary">${formatCurrency(0)}</span><span class="stat-sub">${filterLabel}</span></div>
+            <div class="summary-main${_muxLs === 'skel' ? ' mux-skel-on' : ''}"${_muxLs === 'skel' ? ' aria-busy="true"' : ''}>
+                <div class="stat-card"><span class="stat-label">סך נכסים מנוהלים</span><span class="stat-value stat-val-primary">${_muxLs === 'fail' ? '—' : formatCurrency(0)}</span><span class="stat-sub">${_muxLs === 'fail' ? 'התיקים לא נטענו' : filterLabel}</span></div>
                 <div class="stat-card"><span class="stat-label">רווח / הפסד כולל</span><span class="stat-value">—</span><span class="stat-sub">—</span></div>
                 <div class="stat-card"><span class="stat-label">רווח / הפסד ממומש</span><span class="stat-value">—</span><span class="stat-sub">—</span></div>
                 <div class="stat-card"><span class="stat-label">תשואת דיבידנד</span><span class="stat-value">—</span><span class="stat-sub">—</span></div>
@@ -611,6 +724,7 @@ function renderSummaryBar() {
                 <div class="stat-card"><span class="stat-label">תיקים פעילים</span><span class="stat-value">0</span><span class="stat-sub">0 / ${clients ? clients.length : 0}</span></div>
             </div>
         `;
+        _muxWrapSummary();
         return;
     }
 
@@ -678,12 +792,12 @@ function renderSummaryBar() {
             </div>
             <div class="stat-card">
                 <span class="stat-label">רווח / הפסד כולל</span>
-                <span class="stat-value ${profitClass === 'positive' ? 'stat-val-green' : profitClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין למחירים...</span>' : `${profitSign}${formatCurrency(Math.abs(totalProfit))}`}</span>
-                <span class="stat-sub">${globalAllStale ? '—' : `תשואה: <span class="${profitClass === 'positive' ? 'stat-val-green' : profitClass === 'negative' ? 'stat-val-red' : ''}" style="font-weight:800">${profitSign}${totalReturn.toFixed(2)}%</span>`}</span>
+                <span class="stat-value ${profitClass === 'positive' ? 'stat-val-green' : profitClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין למחירים...</span>' : _bidiNum(`${profitSign}${formatCurrency(Math.abs(totalProfit))}`)}</span>
+                <span class="stat-sub">${globalAllStale ? '—' : `תשואה: <span class="${profitClass === 'positive' ? 'stat-val-green' : profitClass === 'negative' ? 'stat-val-red' : ''}" style="font-weight:800">${_bidiNum(`${profitSign}${totalReturn.toFixed(2)}%`)}</span>`}</span>
             </div>
             <div class="stat-card">
                 <span class="stat-label">רווח / הפסד ממומש</span>
-                <span class="stat-value ${hasRealized ? (realizedPnl >= 0 ? 'stat-val-green' : 'stat-val-red') : ''}">${hasRealized ? `${realizedSign}${formatCurrency(Math.abs(realizedPnl))}` : '—'}</span>
+                <span class="stat-value ${hasRealized ? (realizedPnl >= 0 ? 'stat-val-green' : 'stat-val-red') : ''}">${hasRealized ? _bidiNum(`${realizedSign}${formatCurrency(Math.abs(realizedPnl))}`) : '—'}</span>
                 <span class="stat-sub">מתחילת שנה</span>
             </div>
             <div class="stat-card">
@@ -693,12 +807,12 @@ function renderSummaryBar() {
             </div>
             <div class="stat-card">
                 <span class="stat-label">תשואה משוקללת${_fxAdjustedReturn ? ' <span class="fx-badge">FX</span>' : ''}</span>
-                <span class="stat-value ${avgClass === 'positive' ? 'stat-val-green' : avgClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין...</span>' : `${avgSign}${avgReturn.toFixed(2)}%`}</span>
+                <span class="stat-value ${avgClass === 'positive' ? 'stat-val-green' : avgClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין...</span>' : _bidiNum(`${avgSign}${avgReturn.toFixed(2)}%`)}</span>
                 <span class="stat-sub">ממוצע משוקלל לפי הון</span>
             </div>
             <div class="stat-card">
                 <span class="stat-label">תשואה ממוצעת${_fxAdjustedReturn ? ' <span class="fx-badge">FX</span>' : ''}</span>
-                <span class="stat-value ${sAvgClass === 'positive' ? 'stat-val-green' : sAvgClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין...</span>' : `${sAvgSign}${simpleAvgReturn.toFixed(2)}%`}</span>
+                <span class="stat-value ${sAvgClass === 'positive' ? 'stat-val-green' : sAvgClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין...</span>' : _bidiNum(`${sAvgSign}${simpleAvgReturn.toFixed(2)}%`)}</span>
                 <span class="stat-sub">ממוצע פשוט של התיקים</span>
             </div>
             <div class="stat-card">
@@ -708,6 +822,8 @@ function renderSummaryBar() {
             </div>
         </div>
     `;
+
+    _muxWrapSummary();
 
     // Lazy-load realized P/L from transactions (async, updates card when ready)
     if (!hasRealized) _loadRealizedPnlAsync();
@@ -719,7 +835,14 @@ function renderSummaryBar() {
 let _cardRenderKey = 0;
 
 // ── Portfolio view toggle (grid / list) ── persisted so a refresh keeps the chosen view.
-let _portfolioView = (() => { try { return localStorage.getItem('portfolio_view') === 'list' ? 'list' : 'grid'; } catch (e) { return 'grid'; } })();
+// No saved choice yet → phones start in the list view (compact cards), desktop in the grid view.
+let _portfolioView = (() => {
+    try {
+        const v = localStorage.getItem('portfolio_view');
+        if (v === 'list' || v === 'grid') return v;
+        return _muxPhone() ? 'list' : 'grid';
+    } catch (e) { return 'grid'; }
+})();
 
 // ── List-view metrics helper ──
 // REAL data: returnPct, cumulativePnl, dailyPnl, concentration, marketExposure, totalCash,
@@ -1095,14 +1218,14 @@ function _renderFullList(list) {
                     </div>
                     <div class="full-list-numbers">
                         <span class="full-list-value">${formatCurrency(_clientDisplayValue(c))}</span>
-                        <span class="full-list-ret price-change ${retClass}">${retSign}${m.returnPct.toFixed(2)}%</span>
+                        <span class="full-list-ret price-change ${retClass}">${_bidiNum(retSign + m.returnPct.toFixed(2) + '%')}</span>
                     </div>
                     <span class="full-list-expand-icon" onclick="event.stopPropagation(); _toggleFullListCard(this.parentElement)" title="הצג נתונים מהירים">&#x25BC;</span>
                 </div>
                 <div class="full-list-card-details">
                     <div class="fl-detail-grid">
-                        <div class="fl-detail-item"><span class="fl-detail-label">רווח/הפסד מצטבר</span><span class="fl-detail-val price-change ${cumClass}">${cumSign}${formatCurrency(Math.abs(m.cumulativePnl))}</span></div>
-                        <div class="fl-detail-item"><span class="fl-detail-label">רווח/הפסד יומי</span><span class="fl-detail-val price-change ${dailyClass}">${dailySign}${formatCurrency(Math.abs(m.dailyPnl))}</span></div>
+                        <div class="fl-detail-item"><span class="fl-detail-label">רווח/הפסד מצטבר</span><span class="fl-detail-val price-change ${cumClass}">${_bidiNum(cumSign + formatCurrency(Math.abs(m.cumulativePnl)))}</span></div>
+                        <div class="fl-detail-item"><span class="fl-detail-label">רווח/הפסד יומי</span><span class="fl-detail-val price-change ${dailyClass}">${_bidiNum(dailySign + formatCurrency(Math.abs(m.dailyPnl)))}</span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">ציון מודל</span><span class="fl-detail-val"><span class="pl-score-badge" style="color:${_msCol};border-color:${_msCol}">${modelScore}</span></span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">ריכוזיות</span><span class="fl-detail-val">${m.concentration.toFixed(0)}% ${m.topHolding ? '(' + m.topHolding + ')' : ''}</span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">חשיפת מניות</span><span class="fl-detail-val">${m.marketExposure}%</span></div>
@@ -1111,7 +1234,7 @@ function _renderFullList(list) {
                         <div class="fl-detail-item"><span class="fl-detail-label">נכסים בתיק</span><span class="fl-detail-val">${m.holdingsCount}</span></div>
                         ${m.hasHistory ? `
                         <div class="fl-detail-item"><span class="fl-detail-label">VaR 95%</span><span class="fl-detail-val">${formatCurrency(m.VaR)}</span></div>
-                        <div class="fl-detail-item"><span class="fl-detail-label">מקס' ירידה</span><span class="fl-detail-val price-change ${maxDDClass}">${m.maxDD}%</span></div>
+                        <div class="fl-detail-item"><span class="fl-detail-label">מקס' ירידה</span><span class="fl-detail-val price-change ${maxDDClass}">${_bidiNum(m.maxDD + '%')}</span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">יחס שארפ</span><span class="fl-detail-val">${m.sharpe}</span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">יחס סורטינו</span><span class="fl-detail-val">${m.sortino}</span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">סט"ת חודשי</span><span class="fl-detail-val">${m.stdDev}%</span></div>
@@ -1197,11 +1320,11 @@ function setPortfolioView(mode, btn) {
     try { localStorage.setItem('portfolio_view', mode); } catch (e) { /* ignore */ }
     const grid = document.getElementById('clientsGrid');
     if (!grid) return;
-    grid.classList.toggle('list-view', mode === 'list');
+    grid.classList.toggle('list-view', mode === 'list' && !_muxPhone());
     document.querySelectorAll('#viewToggleGroup .view-toggle-btn').forEach(b => b.classList.remove('active'));
     if (btn) btn.classList.add('active');
     const sub = document.getElementById('portfolioSectionSub');
-    if (sub) sub.textContent = mode === 'list' ? 'דירוג לפי תשואה (TOP 12)' : '';
+    if (sub) sub.textContent = mode === 'list' && !_muxPhone() ? 'דירוג לפי תשואה (TOP 12)' : '';
     renderClientCards();
 }
 
@@ -1225,16 +1348,20 @@ function renderClientCards() {
     const _restoreScroll = () => { if (_sc && _scTop && Math.abs(_sc.scrollTop - _scTop) > 1) _sc.scrollTop = _scTop; };
     const grid = document.getElementById('clientsGrid');
     grid.innerHTML = '';
+    // Phone + list view → compact collapsible cards (not the desktop table).
+    const _muxPh = _muxPhone();
+    const _muxList = _portfolioView === 'list' && _muxPh;
+    grid.classList.toggle('mux-list', _muxList);
     // Restore view mode after innerHTML wipe — and sync the toggle button + subtitle to the
     // persisted view, so a page refresh keeps list/grid instead of snapping back to grid.
-    grid.classList.toggle('list-view', _portfolioView === 'list');
+    grid.classList.toggle('list-view', _portfolioView === 'list' && !_muxList);
     try {
         const gridBtn = document.getElementById('btnGridView');
         const listBtn = document.getElementById('btnListView');
         if (gridBtn) gridBtn.classList.toggle('active', _portfolioView === 'grid');
         if (listBtn) listBtn.classList.toggle('active', _portfolioView === 'list');
         const sub = document.getElementById('portfolioSectionSub');
-        if (sub) sub.textContent = _portfolioView === 'list' ? 'דירוג לפי תשואה (TOP 12)' : '';
+        if (sub) sub.textContent = _portfolioView === 'list' && !_muxList ? 'דירוג לפי תשואה (TOP 12)' : '';
     } catch (e) { /* ignore */ }
 
     // Destroy only card-level charts (doughnut + sparkline), preserve exposure/modal charts
@@ -1250,6 +1377,21 @@ function renderClientCards() {
     // state instead, so a user who HAS portfolios never sees a false "no portfolios" flash.
     if (!clients || clients.length === 0) {
         const confirmedEmpty = (typeof window !== 'undefined') && window._clientsConfirmedEmpty === true;
+        // Phones: skeleton cards while loading; when the load ended without data, say so and offer a
+        // reload instead of a spinner that could otherwise stay up for good.
+        const _muxLs = _muxClientsLoadState();
+        if (_muxLs) {
+            grid.innerHTML = _muxLs === 'skel' ? _muxCardsSkel()
+                : `<div class="empty-state glass-card mux-load-fail" role="status">
+                       <h3>לא הצלחנו לטעון את התיקים כרגע</h3>
+                       <p>ייתכן שהחיבור איטי. התיקים יופיעו כאן כשהטעינה תצליח, או טען מחדש עכשיו.</p>
+                       <button class="onboard-cta" onclick="location.reload()">טען מחדש</button>
+                   </div>`;
+            // The summary was drawn while loading — redraw it with the final state.
+            if (_muxLs === 'fail' && document.querySelector('#summaryBar .summary-main.mux-skel-on')) renderSummaryBar();
+            updateRiskMiniSummary([]);
+            return;
+        }
         grid.innerHTML = confirmedEmpty
             ? `<div class="empty-state glass-card">
                    <div class="empty-state-icon">📊</div>
@@ -1314,7 +1456,7 @@ function renderClientCards() {
     }
 
     // ── List view: render data-dense table instead of cards ──
-    if (_portfolioView === 'list') {
+    if (_portfolioView === 'list' && !_muxList) {
         _renderListView(filtered, grid);
         return;
     }
@@ -1322,7 +1464,14 @@ function renderClientCards() {
     filtered.forEach(client => {
         const card = document.createElement('div');
         card.className = 'client-card glass-card';
-        card.onclick = () => openModal(client.id);
+        if (_muxPh) card.dataset.cid = client.id;
+        if (_muxList) {
+            card.classList.add('mux-cc');
+            if (_muxOpenCards.has(client.id)) card.classList.add('mux-open');
+            card.onclick = () => _muxToggleCard(card, client.id);
+        } else {
+            card.onclick = () => openModal(client.id);
+        }
 
         const stockHoldings = client.holdings.filter(h => h.type === 'stock');
         const bondHoldings = client.holdings.filter(h => h.type === 'bond');
@@ -1346,11 +1495,11 @@ function renderClientCards() {
                     <div class="allocation-row">
                         <span class="allocation-label">
                             <span class="allocation-dot" style="background: var(--alloc-stock)"></span>
-                            ${displayName}
+                            ${_bidiName(displayName)}
                         </span>
                         <span class="allocation-value">
                             <span class="alloc-pct">${h.allocationPct.toFixed(1)}%</span>
-                            <span class="alloc-chg price-change ${changeClass}" title="שינוי יומי (מול סגירה קודמת)">${changeSign}${change.toFixed(1)}%</span>
+                            <span class="alloc-chg price-change ${changeClass}" title="שינוי יומי (מול סגירה קודמת)">${_bidiNum(changeSign + change.toFixed(1) + '%')}</span>
                             <span class="alloc-price">${currSym}${formatPrice(h.price)}</span>
                         </span>
                     </div>`;
@@ -1368,7 +1517,7 @@ function renderClientCards() {
                     <div class="allocation-row">
                         <span class="allocation-label">
                             <span class="allocation-dot" style="background: var(--alloc-bond)"></span>
-                            ${bondLabel}
+                            ${_bidiName(bondLabel)}
                         </span>
                         <span class="allocation-value">
                             <span class="alloc-pct">${h.allocationPct.toFixed(1)}%</span>
@@ -1498,7 +1647,10 @@ function renderClientCards() {
                             </button>
                             <button class="card-action-btn delete" onclick="event.stopPropagation(); openMgmtModal('deleteClient', clients.find(c=>c.id===${client.id}))" title="מחק תיק">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
-                            </button>
+                            </button>${_muxPh ? `
+                            <button type="button" class="card-action-btn mux-more" onclick="event.stopPropagation(); _muxCardMenu(${client.id})" aria-label="פעולות נוספות" aria-haspopup="dialog" title="פעולות נוספות">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+                            </button>` : ''}
                         </div>
                     </div>
                 </div>
@@ -1532,11 +1684,11 @@ function renderClientCards() {
             <div class="card-footer">
                 <div class="card-footer-stat">
                     <span class="card-footer-label">תשואה</span>
-                    <span class="card-footer-value ${returnColor}">${allPricesStale ? '<span class="stat-stale">ממתין...</span>' : `${profitSign}${returnPct.toFixed(2)}%`}</span>
+                    <span class="card-footer-value ${returnColor}">${allPricesStale ? '<span class="stat-stale">ממתין...</span>' : _bidiNum(`${profitSign}${returnPct.toFixed(2)}%`)}</span>
                 </div>
                 <div class="card-footer-stat card-footer-stat-center">
                     <span class="card-footer-label">רווח / הפסד</span>
-                    <span class="card-footer-value ${returnColor}">${allPricesStale ? '<span class="stat-stale">—</span>' : `${profitSign}${formatCurrency(Math.abs(profit))}`}</span>
+                    <span class="card-footer-value ${returnColor}">${allPricesStale ? '<span class="stat-stale">—</span>' : _bidiNum(`${profitSign}${formatCurrency(Math.abs(profit))}`)}</span>
                 </div>
                 <div class="card-footer-stat card-footer-stat-end">
                     <span class="card-footer-label">שווי תיק${_fxAdjustedReturn ? ' <span class="fx-badge">FX</span>' : ''}</span>
@@ -1544,9 +1696,9 @@ function renderClientCards() {
                 </div>
             </div>
             <div class="card-currency-bar">
-                <span class="card-cur-label">$ ${_cardUsdPct}%</span>
+                <span class="card-cur-label">${_bidiNum('$ ' + _cardUsdPct + '%')}</span>
                 <div class="card-cur-track"><div class="card-cur-fill" style="width:${_cardUsdPct}%"></div></div>
-                <span class="card-cur-label">₪ ${_cardIlsPct}%</span>
+                <span class="card-cur-label">${_bidiNum('₪ ' + _cardIlsPct + '%')}</span>
             </div>
             ${(() => {
                 // ALWAYS rendered (— when there's no USD exposure): a conditional row made
@@ -1557,8 +1709,14 @@ function renderClientCards() {
                 }
                 const cls = pnl.ils >= 0 ? 'val-positive' : 'val-negative';
                 const sign = pnl.ils >= 0 ? '+' : '−';
-                return `<div class="card-fx-pnl" title="הרווח/הפסד בשקלים הנובע משינוי שער הדולר על אחזקות ה-USD בתיק">רווח/הפסד מהחזקת מט"ח ($): <b class="${cls}">${sign}₪${Math.abs(Math.round(pnl.ils)).toLocaleString('en-US')}</b></div>`;
+                return `<div class="card-fx-pnl" title="הרווח/הפסד בשקלים הנובע משינוי שער הדולר על אחזקות ה-USD בתיק">רווח/הפסד מהחזקת מט"ח ($): <b class="${cls}">${_bidiNum(sign + '₪' + Math.abs(Math.round(pnl.ils)).toLocaleString('en-US'))}</b></div>`;
             })()}
+            ${_muxList ? `
+            <button type="button" class="mux-cc-full" onclick="event.stopPropagation(); openModal(${client.id})">פתיחת התיק המלא</button>
+            <button type="button" class="mux-cc-toggle" aria-expanded="${_muxOpenCards.has(client.id) ? 'true' : 'false'}" onclick="event.stopPropagation(); _muxToggleCard(this.closest('.client-card'), ${client.id})">
+                <span class="mux-cc-toggle-lbl">${_muxOpenCards.has(client.id) ? 'הסתר פרטים' : 'הצג פרטים'}</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>` : ''}
         `;
 
         grid.appendChild(card);

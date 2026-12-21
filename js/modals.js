@@ -44,7 +44,7 @@ async function _fillModalAdvisory(clientId) {
         const stillOpen = document.getElementById('modalOverviewRiskBody');
         if (!stillOpen) return;
         const adv = buildPortfolioAdvisory(client, model);
-        stillOpen.innerHTML = renderAdvisoryHTML(adv, { compact: true, noCandidates: true, clientId });
+        stillOpen.innerHTML = _bidiProse(renderAdvisoryHTML(adv, { compact: true, noCandidates: true, clientId }));
         // Refresh the compact compliance bar now that the model is in
         const p = model.portfolios.find(x => x.id === clientId);
         if (p) { client.complianceScore = p.complianceScore; client.complianceLabel = p.complianceLabel; client.compliancePartial = p.partial; }
@@ -585,7 +585,7 @@ async function openModal(clientId) {
                         <div class="ov-hero-kpis">
                             <div class="ov-kpi-card ${totalProfit >= 0 ? 'kpi-positive' : 'kpi-negative'}">
                                 <span class="ov-kpi-label">רווח/הפסד לא ממומש</span>
-                                <span class="ov-kpi-value ${totalProfit >= 0 ? 'val-positive' : 'val-negative'}">${totalProfitSign}${formatCurrency(Math.abs(totalProfit))}</span>
+                                <span class="ov-kpi-value ${totalProfit >= 0 ? 'val-positive' : 'val-negative'}">${_bidiNum(totalProfitSign + formatCurrency(Math.abs(totalProfit)))}</span>
                             </div>
                             <div class="ov-kpi-card" id="ovRealizedCard" title="רווח/הפסד שנצבר ממכירות בפועל (פוזיציות שנסגרו)">
                                 <span class="ov-kpi-label">רווח/הפסד ממומש</span>
@@ -593,11 +593,11 @@ async function openModal(clientId) {
                             </div>
                             <div class="ov-kpi-card ${totalProfit >= 0 ? 'kpi-positive' : 'kpi-negative'}">
                                 <span class="ov-kpi-label">תשואה</span>
-                                <span class="ov-kpi-value ${totalProfit >= 0 ? 'val-positive' : 'val-negative'}">${totalProfitSign}${totalReturnPct.toFixed(2)}%</span>
+                                <span class="ov-kpi-value ${totalProfit >= 0 ? 'val-positive' : 'val-negative'}">${_bidiNum(totalProfitSign + totalReturnPct.toFixed(2) + '%')}</span>
                             </div>
                             <div class="ov-kpi-card ${_rm && _rm.dailyPnl >= 0 ? 'kpi-positive' : 'kpi-negative'}">
                                 <span class="ov-kpi-label">רווח יומי</span>
-                                <span class="ov-kpi-value ${_rm && _rm.dailyPnl >= 0 ? 'val-positive' : 'val-negative'}">${_rm ? (_rm.dailyPnl >= 0 ? '+' : '') + formatCurrency(Math.abs(_rm.dailyPnl)) : '—'}</span>
+                                <span class="ov-kpi-value ${_rm && _rm.dailyPnl >= 0 ? 'val-positive' : 'val-negative'}">${_rm ? _bidiNum((_rm.dailyPnl >= 0 ? '+' : '') + formatCurrency(Math.abs(_rm.dailyPnl))) : '—'}</span>
                             </div>
                             <div class="ov-kpi-card ${_rm && _rm.dailyPnl >= 0 ? 'kpi-positive' : 'kpi-negative'}">
                                 <span class="ov-kpi-label">תשואה יומית</span>
@@ -606,7 +606,7 @@ async function openModal(clientId) {
                                     const base = (client.portfolioValue || 0) - _rm.dailyPnl;
                                     if (!(base > 0)) return '—';
                                     const pct = _rm.dailyPnl / base * 100;
-                                    return `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+                                    return _bidiNum(`${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`);
                                 })()}</span>
                             </div>
                         </div>
@@ -666,7 +666,7 @@ async function openModal(clientId) {
                                 const _modelTip = 'מודל התיק — ציון משוקלל (0–100) של החברות המוחזקות, הבנוי משלושה רכיבים: 40% נתוני הדוחות הכספיים (רווחיות, צמיחה, איתנות) · 40% מודל CML/SML (אלפא מול הסיכון השיטתי) · 20% ניתוח טכני (מגמה ומומנטום). לכן הוא יכול להיות שונה מציון CML/SML שמודד רק את ממד הסיכון–תשואה.';
                                 return `<div class="ov-cell ov-cell-risk-score">
                                 <div class="ov-cell-label">מודל התיק <span class="ov-info-i" title="${_modelTip.replace(/"/g, '&quot;')}">&#9432;</span></div>
-                                <div class="ov-cell-value ${cls}">${has ? _ms : '—'}<span class="ov-cell-dim">/100</span></div>
+                                <div class="ov-cell-value ${cls}">${_bidiNum((has ? _ms : '—') + '<span class="ov-cell-dim">/100</span>')}</div>
                                 <div class="ov-cell-bar"><div class="ov-cell-bar-fill" style="width:${has ? _ms : 0}%;background:${col}"></div></div>
                             </div>`;
                             })()}
@@ -677,19 +677,19 @@ async function openModal(clientId) {
                             </div>
                             <div class="ov-cell">
                                 <div class="ov-cell-label">Max Drawdown</div>
-                                <div class="ov-cell-value ${_rm && _rm.maxDD !== '—' && parseFloat(_rm.maxDD) < 0 ? 'val-negative' : ''}">${_rm && _rm.maxDD !== '—' ? _rm.maxDD + '%' : '—'}</div>
+                                <div class="ov-cell-value ${_rm && _rm.maxDD !== '—' && parseFloat(_rm.maxDD) < 0 ? 'val-negative' : ''}">${_rm && _rm.maxDD !== '—' ? _bidiNum(_rm.maxDD + '%') : '—'}</div>
                             </div>
                             <div class="ov-cell">
                                 <div class="ov-cell-label">Sharpe</div>
-                                <div class="ov-cell-value ${_rm && _rm.sharpe !== '—' ? (parseFloat(_rm.sharpe) >= 1 ? 'val-positive' : parseFloat(_rm.sharpe) >= 0 ? 'val-warn' : 'val-negative') : ''}">${_rm ? _rm.sharpe : '—'}</div>
+                                <div class="ov-cell-value ${_rm && _rm.sharpe !== '—' ? (parseFloat(_rm.sharpe) >= 1 ? 'val-positive' : parseFloat(_rm.sharpe) >= 0 ? 'val-warn' : 'val-negative') : ''}">${_rm ? _bidiNum(_rm.sharpe) : '—'}</div>
                             </div>
                             <div class="ov-cell">
                                 <div class="ov-cell-label">Sortino</div>
-                                <div class="ov-cell-value ${_rm && _rm.sortino !== '—' ? (parseFloat(_rm.sortino) >= 1.5 ? 'val-positive' : parseFloat(_rm.sortino) >= 0 ? 'val-warn' : 'val-negative') : ''}">${_rm ? _rm.sortino : '—'}</div>
+                                <div class="ov-cell-value ${_rm && _rm.sortino !== '—' ? (parseFloat(_rm.sortino) >= 1.5 ? 'val-positive' : parseFloat(_rm.sortino) >= 0 ? 'val-warn' : 'val-negative') : ''}">${_rm ? _bidiNum(_rm.sortino) : '—'}</div>
                             </div>
                             <div class="ov-cell">
                                 <div class="ov-cell-label">VaR 95%</div>
-                                <div class="ov-cell-value ${_rm && _rm.VaR > 0 ? 'val-negative' : ''}">${_rm && _rm.VaR > 0 ? '-' + formatCurrency(_rm.VaR) : '—'}</div>
+                                <div class="ov-cell-value ${_rm && _rm.VaR > 0 ? 'val-negative' : ''}">${_rm && _rm.VaR > 0 ? _bidiNum('-' + formatCurrency(_rm.VaR)) : '—'}</div>
                                 <div class="ov-cell-sub">יומי</div>
                             </div>
                         </div>
@@ -729,7 +729,7 @@ async function openModal(clientId) {
                     const srcTxt = b.src === 'conversions' ? 'לפי המרות בפועל' : 'לפי שער ה-₪/$ במועד הרכישה';
                     // .ov-fx-verbose spans are hidden on phones → the note collapses to the core
                     // "מט״ח: -14.9% · -₪2,434" (desktop keeps the full sentence unchanged).
-                    return `<div class="ov-fx-note"><span class="ov-fx-verbose">שער דולר ממוצע בתיק (${srcTxt}): <b>₪${b.rate.toFixed(3)}</b> · שער נוכחי ₪${cur.toFixed(3)} · </span>${word} מט"ח: <b class="${cls}">${sign}${fxPct.toFixed(1)}%</b>${ilsAmt ? ` · <span class="ov-fx-verbose">רווח/הפסד מהחזקת המטבע: </span><b class="${cls}">${ilsAmt}</b>` : ''}</div>`;
+                    return `<div class="ov-fx-note"><span class="ov-fx-verbose">שער דולר ממוצע בתיק (${srcTxt}): <b>₪${b.rate.toFixed(3)}</b> · שער נוכחי ₪${cur.toFixed(3)} · </span>${word} מט"ח: <b class="${cls}">${_bidiNum(sign + fxPct.toFixed(1) + '%')}</b>${ilsAmt ? ` · <span class="ov-fx-verbose">רווח/הפסד מהחזקת המטבע: </span><b class="${cls}">${_bidiNum(ilsAmt)}</b>` : ''}</div>`;
                 })()}
 
                 <!-- ═══ MODEL COMPLIANCE — compact, links to the CML/SML tab ═══ -->
@@ -741,7 +741,7 @@ async function openModal(clientId) {
                     const sub = partial ? 'מחשב — ממתין לנתוני שוק מלאים…' : (cs == null ? 'לחץ לפתיחת הניתוח, העקומות וההמלצות' : cl + ' · לחץ לעקומות ולתוכנית הפעולה');
                     return `<div class="ov-compliance" onclick="switchModalTab('cmlsml')" style="--cc:${col}">
                         <div class="ov-comp-left">
-                            <span class="ov-comp-ring">${cs == null ? '—' : cs}<small>/100</small></span>
+                            <span class="ov-comp-ring">${_bidiNum((cs == null ? '—' : cs) + '<small>/100</small>')}</span>
                             <div class="ov-comp-txt">
                                 <span class="ov-comp-label">מודל CML / SML</span>
                                 <span class="ov-comp-sub">${sub}</span>

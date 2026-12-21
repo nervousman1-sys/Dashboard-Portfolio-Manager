@@ -1043,11 +1043,18 @@ function _renderMacroPage() {
         return;
     }
 
+    mp.removeAttribute('data-mux-mtab');   // a fresh shell starts on the "סקירה" tab (phones)
     mp.innerHTML = `
         <div class="macro-page-header">
             <h1 class="macro-main-title">אינדיקטורים כלכליים</h1>
         </div>
         <div class="macro-content">
+            <div class="mux-mtabs" role="tablist" aria-label="חלקי עמוד המאקרו">
+                <button type="button" class="mux-mtab" role="tab" data-mtab="all" aria-selected="true" onclick="_muxMacroTab(this)">סקירה</button>
+                <button type="button" class="mux-mtab" role="tab" data-mtab="us" aria-selected="false" onclick="_muxMacroTab(this)">ארה״ב</button>
+                <button type="button" class="mux-mtab" role="tab" data-mtab="il" aria-selected="false" onclick="_muxMacroTab(this)">ישראל</button>
+                <button type="button" class="mux-mtab" role="tab" data-mtab="yc" aria-selected="false" onclick="_muxMacroTab(this)">עקומות תשואה</button>
+            </div>
             <div id="fedWatchSection" class="econ-cal-section fw-section"></div>
             <div id="geoMacroSection" class="geo-macro-section"></div>
             <div id="econCalSection" class="econ-cal-section"></div>
@@ -1069,6 +1076,23 @@ function _renderMacroPage() {
     // indicators hourly so values update right after each scheduled release.
     _startMacroAutoRefresh();
 }
+
+// ── Phones: section tabs at the top of the page (css/mobile-ux.css §11) ──
+// "סקירה" shows FedWatch, the news, the calendar and the analysis; the other three each show one
+// indicator section in place, instead of the pop-up rows at the bottom. Hidden from 769px up.
+function _muxMacroTab(btn) {
+    const mp = document.getElementById('macroPage');
+    if (!mp || !btn) return;
+    const id = btn.getAttribute('data-mtab');
+    if (id === 'all') mp.removeAttribute('data-mux-mtab'); else mp.setAttribute('data-mux-mtab', id);
+    btn.parentElement.querySelectorAll('.mux-mtab').forEach(b => b.setAttribute('aria-selected', b === btn ? 'true' : 'false'));
+    window.scrollTo(0, 0);
+    // The curves may have been drawn while hidden — size them to the now-visible cards.
+    if (id === 'yc') requestAnimationFrame(() => {
+        try { Object.values(_yieldCharts).forEach(c => { if (c && typeof c.resize === 'function') c.resize(); }); } catch (e) { /* ignore */ }
+    });
+}
+if (typeof window !== 'undefined') window._muxMacroTab = _muxMacroTab;
 
 // ── Live auto-refresh while the macro page is open ──
 let _macroNewsTimer = null, _macroDataTimer = null, _macroNewsSlowTimer = null;
@@ -1216,9 +1240,9 @@ function _ecRender() {
                     const anId = 'ecAn_' + (rid++);
                     resultHtml = `<div class="ec-row-result ec-res-${e.sentiment}">
                         <span class="ec-rr-label ec-rr-released">📢 יצא בדיווח:</span>
-                        <b class="ec-rr-val">${_ecResVal(e.value, e.unit, e.kind)}</b>
+                        <b class="ec-rr-val">${_bidiNum(_ecResVal(e.value, e.unit, e.kind))}</b>
                         <span class="ec-res-arrow ec-res-${e.sentiment}">${arrow(e.dir)}</span>
-                        <span class="ec-rr-prev">קודם ${_ecResVal(e.previous, e.unit, e.kind)}</span>
+                        <span class="ec-rr-prev">קודם ${_bidiNum(_ecResVal(e.previous, e.unit, e.kind))}</span>
                         <span class="ec-res-badge ec-res-${e.sentiment}">${sentLabel[e.sentiment] || ''}</span>
                         <button class="ec-res-inline-btn" onclick="_ecToggleRowAnalysis('${anId}')">ניתוח קצר ›</button>
                         <div class="ec-res-analysis" id="${anId}" style="display:none">${_macroEscape(_ecAnalysis(e))}</div>
@@ -1231,9 +1255,9 @@ function _ecRender() {
                         const anId = 'ecAn_' + (rid++);
                         resultHtml = `<div class="ec-row-result ec-res-${r.sentiment}">
                             <span class="ec-rr-label">תוצאה אחרונה:</span>
-                            <b class="ec-rr-val">${_ecResVal(r.value, r.unit, r.kind)}</b>
+                            <b class="ec-rr-val">${_bidiNum(_ecResVal(r.value, r.unit, r.kind))}</b>
                             <span class="ec-res-arrow ec-res-${r.sentiment}">${arrow(r.dir)}</span>
-                            <span class="ec-rr-prev">קודם ${_ecResVal(r.previous, r.unit, r.kind)}</span>
+                            <span class="ec-rr-prev">קודם ${_bidiNum(_ecResVal(r.previous, r.unit, r.kind))}</span>
                             <span class="ec-res-badge ec-res-${r.sentiment}">${sentLabel[r.sentiment] || ''}</span>
                             <button class="ec-res-inline-btn" onclick="_ecToggleRowAnalysis('${anId}')">ניתוח קצר ›</button>
                             <div class="ec-res-analysis" id="${anId}" style="display:none">${_macroEscape(_ecAnalysis(r))}</div>
@@ -1308,7 +1332,7 @@ function _ecHistHTML() {
             const anId = 'ecPastAn_' + (aid++);
             // value · arrow · previous are ONE block so on phones it sits in a fixed slot (same place
             // on every card) while only the title length varies.
-            res = `<span class="ec-hist-nums"><b class="ec-rr-val">${_ecResVal(e.value, e.unit, e.kind)}</b><span class="ec-res-arrow ec-res-${sent}">${arrow(e.dir)}</span><span class="ec-rr-prev">קודם ${_ecResVal(e.previous, e.unit, e.kind)}</span></span>
+            res = `<span class="ec-hist-nums"><b class="ec-rr-val">${_bidiNum(_ecResVal(e.value, e.unit, e.kind))}</b><span class="ec-res-arrow ec-res-${sent}">${arrow(e.dir)}</span><span class="ec-rr-prev">קודם ${_bidiNum(_ecResVal(e.previous, e.unit, e.kind))}</span></span>
                 <span class="ec-res-badge ec-res-${sent}">${sentLabel[sent] || ''}</span>
                 <button class="ec-res-inline-btn" onclick="_ecToggleRowAnalysis('${anId}')">ניתוח קצר ›</button>
                 <div class="ec-res-analysis" id="${anId}" style="display:none">${_macroEscape(_ecAnalysis(e))}</div>`;
@@ -1596,15 +1620,15 @@ function _renderHeadlineWidget(key, data, label, unit) {
         <div class="macro-hw-card-body">
             ${prevVal !== null ? `<div class="macro-hw-col">
                 <span class="macro-hw-col-label">קודם</span>
-                <span class="macro-hw-col-value">${_macroEscape(prevVal)}</span>
+                <span class="macro-hw-col-value">${_bidiNum(_macroEscape(prevVal))}</span>
             </div>` : ''}
             ${forecastVal !== null ? `<div class="macro-hw-col">
                 <span class="macro-hw-col-label">תחזית</span>
-                <span class="macro-hw-col-value macro-hw-val-forecast">${_macroEscape(forecastVal)}</span>
+                <span class="macro-hw-col-value macro-hw-val-forecast">${_bidiNum(_macroEscape(forecastVal))}</span>
             </div>` : ''}
             <div class="macro-hw-col">
                 <span class="macro-hw-col-label">עכשיו</span>
-                <span class="macro-hw-col-value macro-hw-val-actual ${sentimentCls}">${_macroEscape(actualVal)}</span>
+                <span class="macro-hw-col-value macro-hw-val-actual ${sentimentCls}">${_bidiNum(_macroEscape(actualVal))}</span>
             </div>
         </div>
         <div class="macro-hw-card-footer">${tsStr}</div>
@@ -1687,7 +1711,7 @@ function _renderIndicatorsTab() {
 
     // ── Yield curves (US + Israel) — charts filled async by _renderYieldCurves ──
     html += `
-    <div class="macro-country-section mcoll">
+    <div class="macro-country-section macro-section-yc mcoll">
         <button class="mcoll-head" onclick="_mCollToggle(this)"><span>עקומות תשואה</span><span class="mcoll-chev">›</span></button>
         <div class="mcoll-body">
         <h2 class="macro-country-header">עקומות תשואה <span class="yield-agent-tag" id="yieldAgentTag"></span></h2>
@@ -1863,7 +1887,7 @@ function _paintYieldCurves(data) {
         const asOf = usDates['10Y'] ? new Date(usDates['10Y']).toLocaleDateString('he-IL') : '';
         usNote.innerHTML = `
             <div class="yield-sl-row"><span>אג"ח קצר (3M): <b>${short.toFixed(2)}%</b></span><span>אג"ח ארוך (10Y): <b>${long.toFixed(2)}%</b></span>
-                <span>מרווח קצר-ארוך: <b>${sp >= 0 ? '+' : ''}${sp.toFixed(2)}%</b></span>${sp210 != null ? `<span>2Y/10Y: <b>${sp210 >= 0 ? '+' : ''}${sp210.toFixed(2)}%</b></span>` : ''}</div>
+                <span>מרווח קצר-ארוך: <b>${_bidiNum((sp >= 0 ? '+' : '') + sp.toFixed(2) + '%')}</b></span>${sp210 != null ? `<span>2Y/10Y: <b>${_bidiNum((sp210 >= 0 ? '+' : '') + sp210.toFixed(2) + '%')}</b></span>` : ''}</div>
             <div>${sp < 0 ? 'עקומה הפוכה — סיגנל האטה היסטורי' : 'עקומה נורמלית — ציפיות צמיחה חיוביות'} · נתוני משרד האוצר האמריקאי (H.15), נכון ל-${asOf}, מתעדכן יומית לאחר סגירת המסחר</div>`;
     }
     const ilMap = {}, ilDates = {};
@@ -1875,7 +1899,7 @@ function _paintYieldCurves(data) {
         const d10 = ilDates['10 שנים (אג"ח ממשלתי)'] ? new Date(ilDates['10 שנים (אג"ח ממשלתי)']).toLocaleDateString('he-IL') : '';
         ilNote.innerHTML = `
             <div class="yield-sl-row"><span>קצר (ריבית בנק ישראל): <b>${boi.toFixed(2)}%</b></span><span>ארוך (אג"ח 10 שנים): <b>${il10.toFixed(2)}%</b></span>
-                <span>מרווח קצר-ארוך: <b>${sp >= 0 ? '+' : ''}${sp.toFixed(2)}%</b></span></div>
+                <span>מרווח קצר-ארוך: <b>${_bidiNum((sp >= 0 ? '+' : '') + sp.toFixed(2) + '%')}</b></span></div>
             <div>${sp >= 0 ? 'תלילות חיובית — השוק מתמחר צמיחה עם ריבית יורדת' : 'עקומה הפוכה'} · ריבית בנק ישראל רשמית ועדכנית (3.75%, מ-25.5); תשואות האג"ח — הפרסום החודשי הרשמי האחרון של ה-OECD (${d10}; מתפרסם בפיגור של כחודשיים)</div>`;
     }
 
@@ -1918,7 +1942,7 @@ function _renderMacroAnalysis(curve) {
             ? 'שורה תחתונה: סביבה מאתגרת לנכסי סיכון — אינפלציה מואצת מגבילה את הפד; עדיפות לסלקטיביות ולנכסים דפנסיביים.'
             : 'שורה תחתונה: סביבה תומכת יחסית בנכסי סיכון, בכפוף להמשך התמתנות האינפלציה.';
         p.push(`${bottomUS}${fg && fg.compositeScore != null ? ` סנטימנט (CNN F&G): ${fg.compositeScore} — ${fg.labelHe || ''}.` : ''}`);
-        usEl.innerHTML = p.map(x => `<p>${x}</p>`).join('');
+        usEl.innerHTML = _bidiProse(p.map(x => `<p>${x}</p>`).join(''));
     }
 
     // ── Israel ──
@@ -1926,7 +1950,7 @@ function _renderMacroAnalysis(curve) {
     if (ilEl) {
         const cpi = v(il.il_cpi), boi = v(il.boi_rate), unemp = v(il.il_unemployment), gdp = v(il.il_gdp);
         const p = [];
-        if (cpi != null) p.push(`<b>אינפלציה:</b> ${f1(cpi)}% שנתי — ${cpi >= 1 && cpi <= 3 ? 'בתוך יעד בנק ישראל (1%–3%), יציבות מחירים טובה' : cpi > 3 ? 'מעל היעד' : 'מתחת ליעד'}.`);
+        if (cpi != null) p.push(`<b>אינפלציה:</b> ${f1(cpi)}% שנתי — ${cpi >= 1 && cpi <= 3 ? 'בתוך יעד בנק ישראל (' + _bidiNum('1%–3%') + '), יציבות מחירים טובה' : cpi > 3 ? 'מעל היעד' : 'מתחת ליעד'}.`);
         if (boi != null) p.push(`<b>מדיניות:</b> ריבית בנק ישראל ${f1(boi)}% לאחר הורדה (25.5) — מחזור הקלה מונטרית${cpi != null && cpi <= 2 ? ', הנתמך באינפלציה מרוסנת ובשקל חזק' : ''}. הורדות נוספות תלויות בסביבה הגיאופוליטית.`);
         if (unemp != null) p.push(`<b>תעסוקה:</b> אבטלה ${f1(unemp)}% — שוק עבודה הדוק מאוד ברמה היסטורית.`);
         if (gdp != null) p.push(`<b>צמיחה:</b> תמ"ג ${f1(gdp)}% — ${gdp >= 3 ? 'צמיחה חזקה ביחס למדינות מפותחות' : 'צמיחה מתונה'}.`);
@@ -1939,7 +1963,7 @@ function _renderMacroAnalysis(curve) {
             }
         }
         p.push('שורה תחתונה: תמונת מאקרו ישראלית חיובית — אינפלציה ביעד, ריבית יורדת ושוק עבודה הדוק; הסיכון המרכזי נותר גיאופוליטי.');
-        ilEl.innerHTML = p.map(x => `<p>${x}</p>`).join('');
+        ilEl.innerHTML = _bidiProse(p.map(x => `<p>${x}</p>`).join(''));
     }
 }
 
@@ -1958,15 +1982,15 @@ function _renderCalendarCard(a) {
             <div class="macro-hw-card-body">
                 <div class="macro-hw-col">
                     <span class="macro-hw-col-label">קודם</span>
-                    <span class="macro-hw-col-value">${_macroEscape(a.previous)}</span>
+                    <span class="macro-hw-col-value">${_bidiNum(_macroEscape(a.previous))}</span>
                 </div>
                 <div class="macro-hw-col">
                     <span class="macro-hw-col-label">תחזית</span>
-                    <span class="macro-hw-col-value macro-hw-val-forecast">${_macroEscape(a.estimate)}</span>
+                    <span class="macro-hw-col-value macro-hw-val-forecast">${_bidiNum(_macroEscape(a.estimate))}</span>
                 </div>
                 <div class="macro-hw-col">
                     <span class="macro-hw-col-label">עכשיו</span>
-                    <span class="macro-hw-col-value macro-hw-val-actual">${_macroEscape(a.actual)}</span>
+                    <span class="macro-hw-col-value macro-hw-val-actual">${_bidiNum(_macroEscape(a.actual))}</span>
                 </div>
             </div>
             <div class="macro-hw-card-footer">${a.date} | ${a.time}</div>
