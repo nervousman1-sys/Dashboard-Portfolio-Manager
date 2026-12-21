@@ -443,7 +443,7 @@ function _repRenderList() {
                         <button type="button" class="mux-seg${_bySc ? '' : ' on'}" aria-pressed="${_bySc ? 'false' : 'true'}" onclick="_muxRepSetSort('az')">לפי שם</button>
                         <button type="button" class="mux-seg${_bySc ? ' on' : ''}" aria-pressed="${_bySc ? 'true' : 'false'}" onclick="_muxRepSetSort('score')">לפי ציון</button>
                     </div>
-                    <p class="mux-rep-legend">ציון 0–100: רווחיות, צמיחה, איתנות, תזרים ומומנטום · <span class="rep-card-beat" aria-hidden="true">▲</span> שיפור מהדוח הקודם</p>
+                    <p class="mux-rep-legend">ציון <span class="num">0–100</span>: רווחיות, צמיחה, איתנות, תזרים ומומנטום · <span class="rep-card-beat" aria-hidden="true">▲</span> שיפור מהדוח הקודם</p>
                 </div>${chips}${listHtml}`;
         }
         if (!list.length) listHtml = `<div class="adv-empty">אין חברות שתואמות "${_repSearch}".</div>`;

@@ -1348,15 +1348,25 @@
     #technicalPage .tech-tv::after { display: none; }
 
     /* The remaining small controls on these screens. */
-    #technicalPage .tech-mkt-btn,
+    .tech-mkt-btn,
     .tech-chips .dn-tab,
     .mrail > .mrail-btn,
     .mrail + .mrail-btn,
     .msheet-btn,
     .fw-to-options,
-    .gm-detail-btn { min-height: 44px; }
+    .gm-detail-btn,
+    .rep-peers-btn,
+    .dn-x-add-btn { min-height: 44px; }
+    .rep-earn-actions .qw-earn-btn { display: inline-flex; align-items: center; min-height: 44px; }
     .fw-to-options { height: auto; }
     /* Headlines that open the article, and the news "open the original image" link. */
     #macroPage a.gm-text { display: flex; align-items: center; min-height: 44px; }
     .dn-att { display: inline-flex; align-items: center; min-height: 44px; margin-top: 0; }
+    html.day-mode .dn-x-add-btn { color: #155e75; }
+
+    /* In the app, css/app.css sets a few labels to 10–10.5px; the 11px floor holds there too. */
+    html.is-app body :is(.risk-badge, .card-footer-label, .alloc-price, .risk-ref-label, .lhe-tm-ghead, .dn-tab-n, .ov-cell-sub, .ov-curbar-label) {
+        font-size: 11px !important;
+    }
+    html.is-app body .ov-hero-kpis .ov-kpi-label { font-size: 11px !important; }
 }
