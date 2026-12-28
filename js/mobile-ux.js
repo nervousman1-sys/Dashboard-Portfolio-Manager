@@ -54,9 +54,9 @@
     //    on phones css/mobile-ux.css keeps it and hides the page's own title row instead. ──
     var TITLES = {
         dashboard: 'דאשבורד', portfolio: 'דאשבורד', reports: 'דוחות כספיים', macro: 'נתוני מאקרו',
-        technical: 'ניתוח טכני', disconews: 'חדשות', riskmodel: 'ניתוח CML/SML', bulkmgr: 'ניהול תיקים חכם',
-        stresstest: 'סימולטור תרחישים', correlation: 'מחשבון קורלציה', lhe: 'מנוע נזילות',
-        options: 'אופציות ואסטרטגיות', agent: 'סוכן AI', tradingagent: 'סוכן מסחר AI', scanneragent: 'Scanner Agent'
+        technical: 'ניתוח טכני', bulkmgr: 'ניהול תיקים חכם',
+        correlation: 'מחשבון קורלציה', lhe: 'מנוע נזילות',
+        options: 'אופציות ואסטרטגיות', agent: 'סוכן AI', tradingagent: 'סוכן מסחר AI'
     };
     function screenTitle() {
         var key = document.documentElement.getAttribute('data-nav') || 'dashboard';
@@ -122,10 +122,10 @@
     var NAV_MQ = window.matchMedia ? window.matchMedia('(max-width: 1023px)') : null;
     function isDrawer() { return NAV_MQ ? NAV_MQ.matches : window.innerWidth <= 1023; }
     var NAV_GROUPS = [
-        ['תיקים', ['dashboard', 'bulkmgr', 'riskmodel', 'stresstest', 'correlation', 'lhe']],
+        ['תיקים', ['dashboard', 'bulkmgr', 'correlation', 'lhe']],
         ['מחקר', ['reports', 'technical', 'options']],
-        ['שוק', ['disconews', 'macro']],
-        ['AI', ['agent', 'tradingagent', 'scanneragent']]
+        ['שוק', ['macro']],
+        ['AI', ['agent', 'tradingagent']]
     ];
     var navOrig = null;   // the nav's children in their desktop order
     function navIn() {

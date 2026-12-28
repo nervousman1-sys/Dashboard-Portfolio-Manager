@@ -191,7 +191,7 @@ function _taRenderShell() {
 
 // ══════════════ PLATFORM DATA CONTEXT — wire the agent's chat into every data source ══════════════
 // Builds a COMPACT, real-data snapshot of the whole platform so the chat reasons with the same data
-// the user sees: the user's portfolios, company reports, sector strength, catalysts (Early-Alpha),
+// the user sees: the user's portfolios, company reports, sector strength,
 // tweets, the liquidity engine (LHE), macro indicators + geo-macro news, and live technicals for the
 // holdings. Every source is best-effort, size-capped, and time-boxed — a slow/unavailable source is
 // simply skipped (never blocks the chat, never fabricated). Cached ~2 min so repeat asks are instant.
@@ -227,14 +227,6 @@ async function _taGatherContext(force) {
     jobs.push((async () => {
         if (!sb || !holdingSyms.length) return;
         try { const { data } = await sb.from('company_reports').select('symbol,score,sector,improved').in('symbol', holdingSyms); if (data && data.length) ctx.holdings_reports = data.map(r => ({ t: r.symbol, score: r.score, sector: r.sector, up: !!r.improved })); } catch (e) { }
-    })());
-    // Catalysts (Early-Alpha intelligence — sector, thesis, stealth tickers).
-    jobs.push((async () => {
-        if (!sb) return;
-        try {
-            const { data } = await sb.from('catalyst_cards').select('sector_name,thesis,stealth_targets,stage_score,created_at').eq('status', 'active').order('created_at', { ascending: false }).limit(6);
-            if (data && data.length) ctx.catalysts = data.map(c => ({ sector: c.sector_name, thesis: String(c.thesis || '').slice(0, 160), tickers: (Array.isArray(c.stealth_targets) ? c.stealth_targets : []).map(t => String(t.ticker || '').toUpperCase()).filter(Boolean).slice(0, 5), stage: c.stage_score }));
-        } catch (e) { }
     })());
     // Liquidity engine (LHE) signals — bias/regime/confluence per ticker.
     jobs.push((async () => {

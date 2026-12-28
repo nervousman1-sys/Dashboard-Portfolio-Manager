@@ -1573,7 +1573,6 @@ function openReportForTicker(ticker) {
     if (typeof window !== 'undefined' && typeof window._navSuppressURL === 'function') window._navSuppressURL(true);
     try {
         if (typeof closeStockRecommendations === 'function') closeStockRecommendations();
-        if (typeof closeDiscordNews === 'function' && document.getElementById('discordNewsPage')?.classList.contains('active')) closeDiscordNews();
         if (typeof closeTechnicalPage === 'function' && document.getElementById('technicalPage')?.classList.contains('active')) closeTechnicalPage();
         const mo = document.getElementById('modalOverlay');
         if (mo && mo.classList.contains('active')) {

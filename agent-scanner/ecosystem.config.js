@@ -1,6 +1,6 @@
-// PM2 process manager config — keeps the Agent Scanner alive 24/7 and restarts it on crash.
+// PM2 process manager config — keeps the Finextium data agents alive 24/7 and restarts it on crash.
 //   pm2 start ecosystem.config.js   # launch
-//   pm2 logs finextium-agent-scanner
+//   pm2 logs finextium-reports-agent
 //   pm2 save && pm2 startup          # survive VPS reboots
 const common = {
     cwd: __dirname,
@@ -15,13 +15,6 @@ const common = {
 };
 module.exports = {
     apps: [
-        {
-            ...common,
-            name: 'finextium-agent-scanner',     // Early-Alpha sector scanner → catalyst_cards (every 4h)
-            script: 'scanner.js',
-            out_file: './logs/scanner-out.log',
-            error_file: './logs/scanner-err.log',
-        },
         {
             ...common,
             name: 'finextium-macro-feed',        // material macro/geopolitical updates → macro_updates (every 30m)

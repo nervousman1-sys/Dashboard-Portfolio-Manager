@@ -1,36 +1,11 @@
-// ========== Vercel Serverless Function — Image → Hebrew Text (Vision) ==========
+// ========== Vercel Serverless Function — Gemini text endpoints ==========
 //
-// The Discord agents post their daily updates as RENDERED IMAGES (Hebrew headlines
-// burned into a PNG). Classic OCR mangles Hebrew, so this uses Gemini Flash (free
-// API key tier) to transcribe/summarize the image into clean Hebrew text.
-//
-//   /api/vision?img=<url>&mode=transcribe  → the text written in the image, verbatim
-//   /api/vision?img=<url>&mode=summary     → short per-item summary of the content
-//
-// Requires GEMINI_API_KEY (free at aistudio.google.com/apikey). Results are
-// memoized per image (in-memory) + edge-cached hard: an image's text never changes.
+// POST/GET ?mode=swot | filing | reaction | news-summary | strategy — see each branch below.
+// Requires GEMINI_API_KEY (free at aistudio.google.com/apikey). Results are memoized in memory.
 
 const KEY = process.env.GEMINI_API_KEY || '';
 // Primary + fallback — both verified to have free-tier quota on the user's key
 const MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
-
-// Appended to every prompt: enforce clean, correct Hebrew so transcription slips
-// (e.g. a surging index mis-written as "מונפק" instead of "מזנק") don't reach the UI.
-const HEB_QUALITY = ' חשוב מאוד: כתוב עברית עיתונאית-כלכלית ברורה, טבעית וזורמת שמובנת מיד לקורא ישראלי — לא תרגום מילולי ולא "תרגום מכונה". נסח כל משפט מחדש בעברית תקנית כפי שכתב עיתונאי כלכלי ישראלי, גם אם המקור מגושם. ללא שגיאות כתיב, ללא מילים שגויות וללא מונחים לא קיימים. השתמש במונחים פיננסיים מדויקים: מדד/מניה ש"מזנקת/מזנק" כשעולה בחדות (לא "מונפק"); "הנפקה/הונפקה" שמור אך ורק להנפקת מניות ראשונית (IPO) — גיוס הון לפי שווי אינו "הנפקה"; "משדרגת/משפרת" מוצר או מודל (לא "משביחה"); "בעקבות" (לא "בעיקבות"). הקפד על דקדוק, תחביר טבעי והתאמת מין/מספר. שמור על העובדות, המספרים, השמות והטיקרים בדיוק כפי שהם — אל תוסיף ואל תמציא.' +
-    ' בדיקת היגיון חובה לפני הפלט: קרא כל משפט שכתבת ובדוק אם הוא הגיוני מבחינה כלכלית ולשונית ואם ניתן להבין אותו. אם מילה נראית משובשת מקריאת התמונה (שגיאת תמלול/OCR) — תקן אותה למילה ההגיונית והנכונה ביותר לפי ההקשר הפיננסי: למשל "חולות נפט" (oil sands) ולא "חולות נפש"; שם מקום/חברה אמיתי ולא רצף אותיות חסר-פשר (למשל "בחיפה" ולא "בחזרה"). אם משפט יוצא חסר-משמעות, סותר את עצמו או לא ברור — נסח אותו מחדש כך שיהיה הגיוני וברור, ואם אינך מצליח לפענח קטע מסוים בוודאות — השמט אותו לגמרי במקום לכתוב ג\'יבריש. לעולם אל תפלוט משפט שאתה עצמך לא היית מבין. אסור לשנות עובדות, מספרים או שמות — רק לתקן שגיאות קריאה וניסוח.';
-
-const PROMPTS = {
-    transcribe: 'התמונה מכילה עדכון חדשות כלכלי בעברית. תמלל את כל הטקסט שכתוב בתמונה, בעברית, נאמן למקור, מאורגן בשורות עם כותרות המשנה. אל תוסיף הערות משלך — רק את התוכן שבתמונה.' + HEB_QUALITY,
-    summary: 'התמונה מכילה טבלה/דוח פיננסי. סכם בעברית בקצרה את התוכן: כל פריט/עדכון בשורה נפרדת עם הנתונים המספריים החשובים (שמות, סכומים, כיוונים). בלי הקדמות ובלי הערות — רק השורות.' + HEB_QUALITY,
-    // News: HEADLINES ONLY — no market indices / commodity prices block
-    headlines: 'התמונה מכילה עדכון חדשות כלכלי. קרא את הכותרות בקפידה רבה, מילה-אחר-מילה, ושחזר כל כותרת במדויק. תהליך חובה לכל כותרת: (1) קרא אות-אחר-אות את הטקסט בתמונה; (2) הסר מילים כפולות שנוצרו בטעות-קריאה (למשל "נפט ראשון נפט ראשון" → "נפט ראשון"); (3) תקן מילה משובשת למילה ההגיונית והנכונה לפי הקשר החדשות (שם מקום/חברה/מונח אמיתי — למשל "בחיפה" ולא "בחזרה"); (4) ודא שהכותרת הסופית היא משפט חדשותי שלם, תקין דקדוקית ובעל-משמעות שעיתונאי כלכלי היה מפרסם. אם קטע מסוים אינו קריא בוודאות — נסח את הכותרת מחדש כך שתהיה קוהרנטית, ואל תכלול רצף-מילים חסר-פשר. קרא אך ורק את כותרות החדשות עצמן (לא סיכום שווקים, מדדים, סחורות, קריפטו או מחירים). שמור על העובדות, המספרים והשמות בדיוק. אם יש חלוקה לקטגוריות (ישראל / עולם) — כתוב שורת כותרת "ישראל:" או "עולם:" לפני הכותרות של אותה קטגוריה. כל כותרת בשורה נפרדת, ללא מספור, ללא מירכאות וללא תוספות משלך.' + HEB_QUALITY,
-    // Capital flows: STRUCTURED so the client can render direction bars + a conclusion + analysis
-    flows: 'התמונה מציגה תנועות הון / זרימות כספים מוסדיות, ייתכן בכמה טבלאות/רשימות (למשל: סקטורים באחוזים וגם תעודות סל בדולרים). סרוק את התמונה כולה מלמעלה עד למטה והחזר אך ורק שורות בפורמט המדויק הבא, בלי שום טקסט אחר:\nסקטור: <שם הסקטור או הנכס> | כיוון: <כניסה או יציאה> | היקף: <הסכום או הערך כפי שמופיע>\nחובה לכלול את כל השורות מכל הטבלאות ללא יוצא מן הכלל — גם כניסות וגם יציאות. שורה אחת לכל סקטור/נכס. ' +
-        'אימות נתונים — חובה: לאחר החילוץ סרוק את התמונה שוב נקודה-אחר-נקודה ובדוק שכל שלשה <סקטור, כיוון, אחוז> תואמת בדיוק למה שמופיע בתמונה. כללים קשיחים: (א) אל תשייך את האחוז של סקטור אחד לסקטור אחר; (ב) אל תכפיל אותו אחוז לשני סקטורים שונים — כל סקטור מקבל את המספר שלו בלבד; (ג) ודא שהכיוון (כניסה=ירוק/חיובי, יציאה=אדום/שלילי) וסימן ה-+/- נכונים; (ד) אל תכלול שורה שאינה סקטור (כותרת, "עולה"/"יורד", סיכום, "סך הכל"); (ה) אם אינך בטוח לחלוטין במספר או בכיוון של שורה מסוימת — השמט אותה לגמרי במקום לנחש. עדיף פחות שורות אך מדויקות לחלוטין. ' +
-        'אם מופיעים בתמונה שמות של גופים מוסדיים, קרנות, מנהלי נכסים או ETFs ספציפיים שמזיזים את הכסף — הוסף שורה לכל אחד בפורמט המדויק: "מוסדי: <שם הגוף> | <כניסה/יציאה> | <יעד: הסקטור/הנכס/הקרן שאליו או ממנו הכסף זז> | <היקף אם מצוין>". שדה היעד הוא קריטי וחייב להיות מדויק — ציין את הנכס הספציפי בדיוק כפי שמופיע בתמונה: אם מצוין טיקר/שם קרן (ETF) או מניה — כתוב אותם בדיוק (למשל "SOXX", "IBIT", "AI Chips ETF", "TLT"); אחרת ציין את התת-סקטור הספציפי ביותר ולא רק את הסקטור הרחב (למשל "מוליכים למחצה" ולא "טכנולוגיה"; "נפט וגז" ולא "אנרגיה"; "אג\\"ח ממשלתי ארוך"). אל תכתוב יעד כללי כשבתמונה מופיע נכס ספציפי. אם היעד לא מופיע במפורש בתמונה השאר את השדה ריק (שני קווים אנכיים רצופים), אך אל תמציא יעד. אל תמציא שמות גופים שלא מופיעים בתמונה. ' +
-        'ובסוף שורת מסקנה אחת:\nמסקנה: <משפט קצר בעברית — לאן זורם הכסף ומאילו סקטורים הוא יוצא>\n' +
-        'ולאחריה 3 עד 5 שורות ניתוח, כל אחת מתחילה ב"ניתוח:". כלל מחייב: כל שורת ניתוח חייבת להתבסס על נתון ספציפי שמופיע בתמונה ולצטט אותו במפורש — שם הסקטור והאחוז/הסכום המדויק שלו (למשל: "ניתוח: כניסה של 12.86% למוליכים למחצה לצד יציאה של 20.12% מהסקטור הרחב מצביעה על מיקוד ביצרני שבבים מובילים"). אסור לכתוב משפט כללי שאינו צמוד למספר קונקרטי מהתמונה. הסבר מדוע סביר שהכסף זורם כך: רוטציה סקטוריאלית, מצב מאקרו (ריבית/אינפלציה/צמיחה), דפנסיבי מול מחזורי, מומנטום או עונתיות. אם ידוע על אירוע ספציפי שתומך בתנועה (החלטת ריבית של הפד, דוח תעסוקה/אינפלציה, דוחות כספיים, אירוע גאופוליטי) — ציין זאת באחת השורות וקשר אותו לנתון. בסס אך ורק על מה שנראה בתמונה ועל קשר כלכלי הגיוני — אל תמציא מספרים שלא מופיעים. כתוב עברית תקנית; טיקרים באנגלית (כמו XLE, SPY) השאר באנגלית במקומם הטבעי במשפט.' + HEB_QUALITY,
-};
 
 // Deterministic safety net: fixes known Hebrew financial transcription slips after
 // the model returns, so even if the model errs the UI never shows the wrong word.
@@ -209,7 +184,7 @@ const _STRAT_OPS = ['ABOVE', 'BELOW', 'CROSSES_ABOVE', 'CROSSES_BELOW', 'GTE', '
 const _STRAT_AMT = ['SHARES', 'CASH_USD', 'PORTFOLIO_PCT'];
 
 // Turn the client's compact platform snapshot into a short Hebrew context block for the LLM, so the
-// agent's chat reasons with the SAME real data the user sees (reports, sectors, catalysts, tweets,
+// agent's chat reasons with the SAME real data the user sees (reports, sectors, tweets,
 // liquidity engine, macro, technicals, and the user's own portfolios). Everything is size-capped.
 function _ctxBlockHe(context) {
     if (!context || typeof context !== 'object') return '';
@@ -222,7 +197,6 @@ function _ctxBlockHe(context) {
         if (arr(context.top_reports).length) L.push('חברות מובילות לפי דוח (score): ' + context.top_reports.map(r => `${r.t} ${r.score}${r.up ? '↑' : ''}`).join(', '));
         if (arr(context.sectors).length) L.push('חוזק סקטורים (ממוצע score): ' + context.sectors.map(s => `${s.sector} ${s.avg}`).join(' · '));
         if (arr(context.liquidity).length) L.push('מנוע נזילות (LHE) — הטיה/משטר/קונפלואנס: ' + context.liquidity.map(r => `${r.t} ${r.bias}/${r.regime}/${r.conf}`).join(' · '));
-        if (arr(context.catalysts).length) L.push('קטליסטים (Early-Alpha): ' + context.catalysts.map(c => `[${c.sector}${c.tickers && c.tickers.length ? ' · ' + c.tickers.join(',') : ''}] ${c.thesis}`).join(' | '));
         if (arr(context.macro).length) L.push('אינדיקטורים מאקרו (ארה"ב): ' + context.macro.map(m => `${m.k}=${m.v}`).join(', '));
         if (arr(context.macro_news).length) L.push('כותרות מאקרו/גאופוליטיקה:\n- ' + context.macro_news.map(h => String(h).slice(0, 140)).join('\n- '));
         if (arr(context.tweets).length) L.push('ציוצים אחרונים ממעקב טוויטר: ' + context.tweets.map(t => `@${t.u}: ${t.txt}`).join(' | '));
@@ -715,28 +689,20 @@ function _adviceFallback(text, context, history) {
 
     let title = '', executive = '', logic = '', ideas = [];
     const theme = _ADVICE_THEMES.find(th => th.keys.some(k => t.includes(k)));
-    // Catalysts (Early-Alpha) that mention the theme/query text — real, from the scanner.
-    const catHit = arr(ctx.catalysts).filter(c => {
-        const blob = ((c.sector || '') + ' ' + (c.thesis || '')).toLowerCase();
-        return (theme && theme.keys.some(k => blob.includes(k))) || false;
-    });
 
     if (theme) {
         title = `חברות בתחום ${theme.he}`;
         ideas = theme.picks.slice(0, 6).map(([tk, n, why]) => { const sc = scoreOf(tk); return { ticker: tk, name: n, why: why + (sc != null ? ` · score דוח ${sc}` : '') }; });
-        // Merge in any catalyst stealth tickers for this theme.
-        catHit.forEach(c => arr(c.tickers).forEach(tk => { if (ideas.length < 8 && !ideas.some(i => i.ticker === tk)) ideas.push({ ticker: tk, name: '', why: `זוהתה בסורק הקטליסטים — ${String(c.thesis || '').slice(0, 80)}` }); }));
         const graded = ideas.filter(i => scoreOf(i.ticker) != null);
-        executive = `להלן חברות בולטות ואמיתיות הנסחרות בבורסה בתחום ${theme.he}.` + (graded.length ? ` חלקן מדורגות במערכת הדוחות של הפלטפורמה (מוצג ה-score ליד כל אחת).` : '') + (catHit.length ? ` הסורק (Early-Alpha) זיהה קטליסטים רלוונטיים בתחום.` : '');
+        executive = `להלן חברות בולטות ואמיתיות הנסחרות בבורסה בתחום ${theme.he}.` + (graded.length ? ` חלקן מדורגות במערכת הדוחות של הפלטפורמה (מוצג ה-score ליד כל אחת).` : '');
         logic = arr(ctx.sectors).length ? `הקשר: התחום מושפע ממצב הסקטורים והנזילות בשוק — ראה "נתוני אמת" למטה. לכל מניה, הצלב את ה-score הפונדמנטלי עם הטכני לפני כניסה.` : '';
-    } else if (/(רלוונט|כדאי|מומלצ|מעניינ|הזדמנות|לתקופה|עכשיו|היום|opportunit|relevant)/.test(t) && (reports.length || arr(ctx.catalysts).length)) {
-        // "what's relevant now" — surface the platform's own top-scored companies + catalysts.
+    } else if (/(רלוונט|כדאי|מומלצ|מעניינ|הזדמנות|לתקופה|עכשיו|היום|opportunit|relevant)/.test(t) && reports.length) {
+        // "what's relevant now" — surface the platform's own top-scored companies.
         title = 'הכי רלוונטי עכשיו — לפי נתוני הפלטפורמה';
         const tops = arr(ctx.top_reports).slice(0, 6);
         ideas = tops.map(r => ({ ticker: r.t, name: r.n || '', why: `score דוח ${r.score}${r.up ? ' ↑' : ''}${r.sector ? ' · ' + r.sector : ''}` }));
-        arr(ctx.catalysts).forEach(c => arr(c.tickers).forEach(tk => { if (ideas.length < 8 && !ideas.some(i => i.ticker === tk)) ideas.push({ ticker: tk, name: '', why: `קטליסט: ${String(c.thesis || '').slice(0, 80)}` }); }));
-        executive = 'לפי בסיס הנתונים של הפלטפורמה, אלה החברות עם ציוני הדוחות הגבוהים ביותר כרגע, בתוספת קטליסטים פעילים שזוהו בסורק. הצלב אותן עם חוזק הסקטור והנזילות (למטה).';
-        logic = 'הקשר: score דוח גבוה = פונדמנטלס חזק; קטליסט = זרז חדשותי/מבני. שילוב עם סקטור חזק ונזילות חיובית מחזק את הרלוונטיות.';
+        executive = 'לפי בסיס הנתונים של הפלטפורמה, אלה החברות עם ציוני הדוחות הגבוהים ביותר כרגע. הצלב אותן עם חוזק הסקטור והנזילות (למטה).';
+        logic = 'הקשר: score דוח גבוה = פונדמנטלס חזק. שילוב עם סקטור חזק ונזילות חיובית מחזק את הרלוונטיות.';
     }
     if (!ideas.length && !executive) return null;
     return {
@@ -1011,7 +977,7 @@ module.exports = async (req, res) => {
             const text = String(d.text || '').trim();
             if (!text) { res.status(400).json({ error: 'text_required' }); return; }
             if (text.length > 600) { res.status(400).json({ error: 'text_too_long' }); return; }
-            // Real-data platform context from the client (portfolios, reports, sectors, catalysts,
+            // Real-data platform context from the client (portfolios, reports, sectors,
             // tweets, LHE, macro, technicals) → a compact Hebrew block grounding the LLM.
             const ctxBlock = _ctxBlockHe(d.context);
             const convoBlock = _convoBlockHe(d.history);
@@ -1064,67 +1030,5 @@ module.exports = async (req, res) => {
         return;
     }
 
-    try {
-        const img = String(req.query.img || '');
-        const mode = PROMPTS[req.query.mode] ? req.query.mode : 'transcribe';
-        if (!/^https:\/\/(cdn\.discordapp\.com|media\.discordapp\.net|hcti\.io)\//.test(img)) {
-            res.status(400).json({ error: 'bad_image_host' });
-            return;
-        }
-
-        const memoKey = `${mode}:${img.split('?')[0]}`;
-        if (_memo.has(memoKey)) {
-            res.setHeader('Cache-Control', 's-maxage=86400, stale-while-revalidate=604800');
-            res.status(200).json({ text: _memo.get(memoKey), cached: true });
-            return;
-        }
-
-        // Fetch the image server-side and inline it as base64
-        const ir = await fetch(img, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-        if (!ir.ok) throw new Error(`image fetch ${ir.status}`);
-        const buf = Buffer.from(await ir.arrayBuffer());
-        if (buf.length > 6 * 1024 * 1024) throw new Error('image too large');
-        const mime = ir.headers.get('content-type') || 'image/png';
-
-        const payload = JSON.stringify({
-            contents: [{
-                parts: [
-                    { text: PROMPTS[mode] },
-                    { inline_data: { mime_type: mime, data: buf.toString('base64') } },
-                ],
-            }],
-            // thinkingBudget: long-output modes (flows/transcribe) keep 0 — with thinking on, long
-            // tables came back truncated. But for short outputs (news headlines / summary) a small
-            // thinking budget materially improves the OCR reconstruction accuracy (careful word-by-
-            // word reading) without any truncation risk.
-            generationConfig: { temperature: 0.1, maxOutputTokens: 8192, thinkingConfig: { thinkingBudget: (mode === 'headlines' || mode === 'summary') ? 1536 : 0 } },
-        });
-
-        let text = '', lastErr = '';
-        for (const model of MODELS) {
-            const gr = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${KEY}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: payload,
-            });
-            if (!gr.ok) {
-                lastErr = `gemini(${model}) ${gr.status}`;
-                continue; // quota/transient → try the fallback model
-            }
-            const gj = await gr.json();
-            text = (((gj.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text).join('\n').trim() || '';
-            if (text) break;
-            lastErr = `empty result from ${model}`;
-        }
-        if (!text) throw new Error(lastErr || 'empty vision result');
-        text = fixHebrew(text); // deterministic Hebrew correction safety net
-
-        _memo.set(memoKey, text);
-        // The image never changes → cache hard at the edge
-        res.setHeader('Cache-Control', 's-maxage=86400, stale-while-revalidate=604800');
-        res.status(200).json({ text });
-    } catch (e) {
-        res.setHeader('Cache-Control', 's-maxage=60');
-        res.status(502).json({ error: 'vision_failed', message: e.message });
-    }
+    res.status(400).json({ error: 'unknown_mode' });
 };

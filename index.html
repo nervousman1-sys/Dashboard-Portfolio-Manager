@@ -125,21 +125,6 @@
                     </span>
                     <span class="sidebar-label">דאשבורד</span>
                 </a>
-                <!-- CML / SML Risk Analysis -->
-                <a class="sidebar-item" data-nav="riskmodel" onclick="navigateTo('riskmodel')">
-                    <span class="sidebar-item-icon">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"
-                            stroke-linejoin="round">
-                            <line x1="3" y1="3" x2="3" y2="21" />
-                            <line x1="3" y1="21" x2="21" y2="21" />
-                            <line x1="3" y1="21" x2="21" y2="7" />
-                            <circle cx="9" cy="15" r="1.6" />
-                            <circle cx="14" cy="11" r="1.6" />
-                            <circle cx="18" cy="9" r="1.6" />
-                        </svg>
-                    </span>
-                    <span class="sidebar-label">ניתוח CML/SML</span>
-                </a>
                 <!-- Technical analysis scanner -->
                 <a class="sidebar-item" data-nav="technical" onclick="navigateTo(&#39;technical&#39;)">
                     <span class="sidebar-item-icon">
@@ -173,17 +158,6 @@
                     </span>
                     <span class="sidebar-label">ניהול תיקים חכם</span>
                 </a>
-                <!-- Economy & market news (Discord feed) -->
-                <a class="sidebar-item" data-nav="disconews" onclick="navigateTo(&#39;disconews&#39;)">
-                    <span class="sidebar-item-icon">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M4 11a9 9 0 0 1 9 9" />
-                            <path d="M4 4a16 16 0 0 1 16 16" />
-                            <circle cx="5" cy="19" r="1.6" />
-                        </svg>
-                    </span>
-                    <span class="sidebar-label">חדשות כלכלה ושוק ההון</span>
-                </a>
                 <!-- Macro Indicators -->
                 <a class="sidebar-item" data-nav="macro" onclick="navigateTo('macro')">
                     <span class="sidebar-item-icon">
@@ -198,17 +172,6 @@
                     <span class="sidebar-label">נתוני מאקרו</span>
                 </a>
 
-                <a class="sidebar-item" data-nav="stresstest" onclick="navigateTo('stresstest')">
-                    <span class="sidebar-item-icon">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                            stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M9 3h6v4l4 11a2 2 0 0 1-2 3H7a2 2 0 0 1-2-3L9 7z" />
-                            <line x1="9" y1="3" x2="15" y2="3" />
-                            <line x1="7.5" y1="13" x2="16.5" y2="13" />
-                        </svg>
-                    </span>
-                    <span class="sidebar-label">סימולטור תרחישים</span>
-                </a>
                 <!-- Correlation calculator -->
                 <a class="sidebar-item" data-nav="correlation" onclick="navigateTo('correlation')">
                     <span class="sidebar-item-icon">
@@ -265,17 +228,6 @@
                     <span class="ag-nav-badge" id="agNavBadge" hidden></span>
                 </a>
 
-                <a class="sidebar-item" data-nav="scanneragent" onclick="navigateTo('scanneragent')">
-                    <span class="sidebar-item-icon">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                            stroke-linecap="round" stroke-linejoin="round">
-                            <circle cx="12" cy="12" r="2.2" />
-                            <path d="M12 2a10 10 0 0 1 10 10" />
-                            <path d="M12 7a5 5 0 0 1 5 5" />
-                        </svg>
-                    </span>
-                    <span class="sidebar-label">Scanner Agent</span>
-                </a>
 
                 <a class="sidebar-item" data-nav="lhe" onclick="navigateTo('lhe')">
                     <span class="sidebar-item-icon">
@@ -398,15 +350,6 @@
                         </svg>
                         <span>הוסף תיק</span>
                     </button>
-                    <button class="header-action-btn" onclick="navigateTo('riskmodel')" title="ניתוח CML/SML">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <line x1="3" y1="3" x2="3" y2="21" />
-                            <line x1="3" y1="21" x2="21" y2="21" />
-                            <line x1="3" y1="21" x2="21" y2="7" />
-                        </svg>
-                        <span>ניתוח CML/SML</span>
-                    </button>
                     <button class="header-action-btn" onclick="if(typeof generateReport==='function') generateReport()" title="הפקת דוח מרוכז — כל התיקים">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -500,15 +443,11 @@
 
             <div class="macro-page" id="macroPage"></div>
 
-            <!-- ═══ CML / SML Risk Analysis Page ═══ -->
-            <div class="riskmodel-page" id="riskmodelPage"></div>
+            <!-- ═══ Routed pages ═══ -->
             <div class="riskmodel-page" id="bulkPage"></div>
-            <div class="riskmodel-page" id="discordNewsPage"></div>
             <div class="riskmodel-page" id="technicalPage"></div>
             <div class="riskmodel-page" id="reportsPage"></div>
             <div class="riskmodel-page" id="lhePage"></div>
-            <div class="riskmodel-page" id="scannerPage"></div>
-            <div class="riskmodel-page" id="stressTestPage"></div>
             <div class="riskmodel-page" id="correlationPage"></div>
             <div class="riskmodel-page" id="tradingAgentPage"></div>
             <div class="riskmodel-page" id="optionsPage"></div>
@@ -779,15 +718,12 @@
     <script defer src="js/fedwatch-view.js?v=1"></script>
     <script defer src="js/risk-analysis-view.js?v=484"></script>
     <script defer src="js/bulk-actions.js?v=483"></script>
-    <script defer src="js/discord-news.js?v=486"></script>
     <script defer src="js/technical-view.js?v=488"></script>
     <script defer src="lib/report-sanity.js?v=1"></script>
     <script defer src="js/reports-engine.js?v=483"></script>
     <script defer src="js/reports-view.js?v=502"></script>
-    <script defer src="js/scanner-agent.js?v=483"></script>
     <script defer src="js/lhe-view.js?v=483"></script>
     <script defer src="js/press-alerts.js?v=482"></script>
-    <script defer src="js/stress-test.js?v=484"></script>
     <script defer src="js/correlation.js?v=13"></script>
     <script defer src="js/trading-agent.js?v=25"></script>
     <script defer src="js/options-math.js?v=1"></script>

@@ -76,8 +76,6 @@ function openBulkPage(focusAllocId) {
     if (grid) grid.style.display = 'none';
     const psh = document.querySelector('.portfolio-section-header');
     if (psh) psh.style.display = 'none';
-    const risk = document.getElementById('riskmodelPage');
-    if (risk && risk.classList.contains('active') && typeof closeRiskAnalysis === 'function') closeRiskAnalysis();
 
     _bulkManualOff = new Set();
     _bulkBusy = false;

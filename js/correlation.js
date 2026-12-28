@@ -1007,3 +1007,47 @@ if (typeof window !== 'undefined') {
     window._corrShowMatrixModal = _corrShowMatrixModal; window._corrCloseMatrix = _corrCloseMatrix; window._corrBasketToWatchlist = _corrBasketToWatchlist;
     window._corrRemoveFromBasket = _corrRemoveFromBasket; window._corrBasketAddSearch = _corrBasketAddSearch; window._corrBasketPick = _corrBasketPick;
 }
+
+// ── Helpers kept from the removed scenario-simulator and news pages ──
+// Ticker → Yahoo symbol for the history fetch (crypto / Israeli aware).
+function _stResolveSym(h) {
+    const raw = String(h.ticker || '').toUpperCase();
+    const base = raw.replace(/\.TA$/, '').replace(/-USD$/, '');
+    if (typeof _TECH_CRYPTO !== 'undefined' && _TECH_CRYPTO[base]) return _TECH_CRYPTO[base];
+    const isIL = h.currency === 'ILS' || /\.TA$/.test(raw) || /^\d{4,9}$/.test(base);
+    if (isIL) {
+        if (/^\d{4,9}$/.test(base)) return null;   // numeric IL fund — no Yahoo series → fallback model
+        if (typeof _resolveYahooSymbol === 'function') { try { return _resolveYahooSymbol(base, true); } catch (e) { } }
+        return base + '.TA';
+    }
+    return raw;
+}
+
+const _DN_SECTOR_ETFS = [
+    ['טכנולוגיה', 'XLK'], ['מוליכים למחצה', 'SOXX'], ['פיננסים', 'XLF'], ['אנרגיה', 'XLE'],
+    ['בריאות', 'XLV'], ['תעשייה', 'XLI'], ['צריכה מחזורית', 'XLY'], ['צריכה בסיסית', 'XLP'],
+    ['תקשורת', 'XLC'], ['חומרי גלם', 'XLB'], ['תשתיות וחשמל', 'XLU'], ['נדל"ן', 'XLRE'],
+];
+let _dnMarketFlowsCache = null; // { day, data }
+async function _dnComputeMarketFlows() {
+    const today = new Date().toISOString().slice(0, 10);
+    if (_dnMarketFlowsCache && _dnMarketFlowsCache.day === today) return _dnMarketFlowsCache.data;
+    if (typeof _fetchTickerTimeSeries !== 'function') return null;
+    const need = ['SPY', ..._DN_SECTOR_ETFS.map(s => s[1])];
+    const series = {};
+    await Promise.all(need.map(async (t) => { try { series[t] = await _fetchTickerTimeSeries(t, 'USD', 400); } catch (e) { } }));
+    const retOver = (pts, days) => {
+        if (!pts || pts.length < days + 1) return null;
+        const last = pts[pts.length - 1].close, prev = pts[pts.length - 1 - days].close;
+        return (prev > 0 && last > 0) ? (last / prev - 1) : null;
+    };
+    const spy1m = retOver(series['SPY'], 21), spy1w = retOver(series['SPY'], 5);
+    if (spy1m == null) return null;
+    const rows = _DN_SECTOR_ETFS.map(([name, etf]) => {
+        const r1m = retOver(series[etf], 21), r1w = retOver(series[etf], 5);
+        return { name, etf, r1w, r1m, rel: (r1m != null) ? r1m - spy1m : null };
+    }).filter(r => r.rel != null).sort((a, b) => b.rel - a.rel);
+    const data = { rows, spy1m, spy1w, asOf: today };
+    _dnMarketFlowsCache = { day: today, data };
+    return data;
+}

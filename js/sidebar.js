@@ -71,10 +71,8 @@ function navigateTo(section) {
     // Close mobile sidebar first (if open)
     _closeMobileSidebar();
     // Decision Core is a routed page — close it when navigating elsewhere.
-    // Scanner Agent + LHE are routed pages (like reports) — close when navigating elsewhere.
-    if (section !== 'scanneragent') { const _sp = document.getElementById('scannerPage'); if (_sp && _sp.classList.contains('active') && typeof closeScannerAgentPage === 'function') closeScannerAgentPage(); }
+    // LHE etc. are routed pages (like reports) — close when navigating elsewhere.
     if (section !== 'lhe') { const _lp = document.getElementById('lhePage'); if (_lp && _lp.classList.contains('active') && typeof closeLHEPage === 'function') closeLHEPage(); }
-    if (section !== 'stresstest') { const _st = document.getElementById('stressTestPage'); if (_st && _st.classList.contains('active') && typeof closeStressTestPage === 'function') closeStressTestPage(); }
     if (section !== 'correlation') { const _cp = document.getElementById('correlationPage'); if (_cp && _cp.classList.contains('active') && typeof closeCorrelationPage === 'function') closeCorrelationPage(); }
     if (section !== 'tradingagent') { const _ta = document.getElementById('tradingAgentPage'); if (_ta && _ta.classList.contains('active') && typeof closeTradingAgentPage === 'function') closeTradingAgentPage(); }
     if (section !== 'options') { const _op = document.getElementById('optionsPage'); if (_op && _op.classList.contains('active') && typeof closeOptionsPage === 'function') closeOptionsPage(); }
@@ -83,13 +81,9 @@ function navigateTo(section) {
     // Determine if we need to close overlay pages first
     const macroPage = document.getElementById('macroPage');
     const macroIsActive = macroPage && macroPage.classList.contains('active');
-    const riskPage = document.getElementById('riskmodelPage');
-    const riskIsActive = riskPage && riskPage.classList.contains('active');
     const bulkPage = document.getElementById('bulkPage');
     const bulkIsActive = bulkPage && bulkPage.classList.contains('active');
     const closeBulkIfOpen = () => { if (bulkIsActive && typeof closeBulkPage === 'function') closeBulkPage(); };
-    const dnPage = document.getElementById('discordNewsPage');
-    const closeDnIfOpen = () => { if (dnPage && dnPage.classList.contains('active') && typeof closeDiscordNews === 'function') closeDiscordNews(); };
     const techPage = document.getElementById('technicalPage');
     const closeTechIfOpen = () => { if (techPage && techPage.classList.contains('active') && typeof closeTechnicalPage === 'function') closeTechnicalPage(); };
     const repPage = document.getElementById('reportsPage');
@@ -102,11 +96,7 @@ function navigateTo(section) {
             if (macroIsActive && typeof closeMacroPage === 'function') {
                 closeMacroPage();
             }
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') {
-                closeRiskAnalysis();
-            }
             closeBulkIfOpen();
-            closeDnIfOpen();
             closeTechIfOpen();
             closeRepIfOpen();
             // Scroll to portfolio grid if coming from "portfolio" link
@@ -120,29 +110,11 @@ function navigateTo(section) {
 
         case 'macro':
             // Open macro indicators page
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') {
-                closeRiskAnalysis();
-            }
             closeBulkIfOpen();
-            closeDnIfOpen();
             closeTechIfOpen();
             closeRepIfOpen();
             if (!macroIsActive && typeof toggleAlerts === 'function') {
                 toggleAlerts();
-            }
-            break;
-
-        case 'riskmodel':
-            // Open CML/SML risk analysis page
-            if (macroIsActive && typeof closeMacroPage === 'function') {
-                closeMacroPage();
-            }
-            closeBulkIfOpen();
-            closeDnIfOpen();
-            closeTechIfOpen();
-            closeRepIfOpen();
-            if (typeof openRiskAnalysis === 'function') {
-                openRiskAnalysis();
             }
             break;
 
@@ -151,30 +123,10 @@ function navigateTo(section) {
             if (macroIsActive && typeof closeMacroPage === 'function') {
                 closeMacroPage();
             }
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') {
-                closeRiskAnalysis();
-            }
-            closeDnIfOpen();
             closeTechIfOpen();
             closeRepIfOpen();
             if (typeof openBulkPage === 'function') {
                 openBulkPage();
-            }
-            break;
-
-        case 'disconews':
-            // Open the Discord economy & market news page
-            if (macroIsActive && typeof closeMacroPage === 'function') {
-                closeMacroPage();
-            }
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') {
-                closeRiskAnalysis();
-            }
-            closeBulkIfOpen();
-            closeTechIfOpen();
-            closeRepIfOpen();
-            if (typeof openDiscordNews === 'function') {
-                openDiscordNews();
             }
             break;
 
@@ -183,11 +135,7 @@ function navigateTo(section) {
             if (macroIsActive && typeof closeMacroPage === 'function') {
                 closeMacroPage();
             }
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') {
-                closeRiskAnalysis();
-            }
             closeBulkIfOpen();
-            closeDnIfOpen();
             closeRepIfOpen();
             if (typeof openTechnicalPage === 'function') {
                 openTechnicalPage();
@@ -199,11 +147,7 @@ function navigateTo(section) {
             if (macroIsActive && typeof closeMacroPage === 'function') {
                 closeMacroPage();
             }
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') {
-                closeRiskAnalysis();
-            }
             closeBulkIfOpen();
-            closeDnIfOpen();
             closeTechIfOpen();
             // If the reports page is already open (e.g. viewing a company), clicking the
             // sidebar item returns to the company list rather than re-opening the same one.
@@ -217,42 +161,16 @@ function navigateTo(section) {
         case 'lhe':
             // Open the Liquidity Hydrodynamic Engine page
             if (macroIsActive && typeof closeMacroPage === 'function') closeMacroPage();
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') closeRiskAnalysis();
             closeBulkIfOpen();
-            closeDnIfOpen();
             closeTechIfOpen();
             closeRepIfOpen();
             if (typeof openLHEPage === 'function') openLHEPage();
             break;
 
-        case 'scanneragent':
-            // Open the Scanner Agent intelligence page
-            if (macroIsActive && typeof closeMacroPage === 'function') closeMacroPage();
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') closeRiskAnalysis();
-            closeBulkIfOpen();
-            closeDnIfOpen();
-            closeTechIfOpen();
-            closeRepIfOpen();
-            if (typeof openScannerAgentPage === 'function') openScannerAgentPage();
-            break;
-
-        case 'stresstest':
-            // Open the Scenario Simulator (stress-testing) page
-            if (macroIsActive && typeof closeMacroPage === 'function') closeMacroPage();
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') closeRiskAnalysis();
-            closeBulkIfOpen();
-            closeDnIfOpen();
-            closeTechIfOpen();
-            closeRepIfOpen();
-            if (typeof openStressTestPage === 'function') openStressTestPage();
-            break;
-
         case 'correlation':
             // Open the Correlation Calculator page
             if (macroIsActive && typeof closeMacroPage === 'function') closeMacroPage();
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') closeRiskAnalysis();
             closeBulkIfOpen();
-            closeDnIfOpen();
             closeTechIfOpen();
             closeRepIfOpen();
             if (typeof openCorrelationPage === 'function') openCorrelationPage();
@@ -261,9 +179,7 @@ function navigateTo(section) {
         case 'tradingagent':
             // Open the AI Trading Agent page
             if (macroIsActive && typeof closeMacroPage === 'function') closeMacroPage();
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') closeRiskAnalysis();
             closeBulkIfOpen();
-            closeDnIfOpen();
             closeTechIfOpen();
             closeRepIfOpen();
             if (typeof openTradingAgentPage === 'function') openTradingAgentPage();
@@ -272,9 +188,7 @@ function navigateTo(section) {
         case 'options':
             // Open the Options & Strategies Hub
             if (macroIsActive && typeof closeMacroPage === 'function') closeMacroPage();
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') closeRiskAnalysis();
             closeBulkIfOpen();
-            closeDnIfOpen();
             closeTechIfOpen();
             closeRepIfOpen();
             if (typeof openOptionsPage === 'function') openOptionsPage();
@@ -283,9 +197,7 @@ function navigateTo(section) {
         case 'agent':
             // Open the AI Agent hub (inbox + connection)
             if (macroIsActive && typeof closeMacroPage === 'function') closeMacroPage();
-            if (riskIsActive && typeof closeRiskAnalysis === 'function') closeRiskAnalysis();
             closeBulkIfOpen();
-            closeDnIfOpen();
             closeTechIfOpen();
             closeRepIfOpen();
             if (typeof openAgentPage === 'function') openAgentPage();
@@ -362,19 +274,6 @@ function _setActiveNav(section) {
     });
 
     observer.observe(macroPage, { attributes: true, attributeFilter: ['class'] });
-
-    // Sync risk-analysis page open/close with sidebar active state
-    const riskPage = document.getElementById('riskmodelPage');
-    if (riskPage) {
-        const riskObserver = new MutationObserver(() => {
-            if (riskPage.classList.contains('active')) {
-                _setActiveNav('riskmodel');
-            } else if (_currentNav === 'riskmodel') {
-                _setActiveNav('dashboard');
-            }
-        });
-        riskObserver.observe(riskPage, { attributes: true, attributeFilter: ['class'] });
-    }
 
     // Sync reports-analysis page open/close with sidebar active state
     const reportsPage = document.getElementById('reportsPage');

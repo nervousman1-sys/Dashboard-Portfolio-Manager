@@ -951,7 +951,6 @@
     #technicalPage .tech-tv { font-size: 11px; }
     .tech-chips .dn-tab .dn-tab-n { font-size: 11px !important; }
     .tech-foot { font-size: 11px; }
-    .dn-att { font-size: 12px; }
 
     /* Macro: news tags, economic calendar */
     .gm-tag,
@@ -960,7 +959,6 @@
     .ec-recv { font-size: 11px; }
 
     /* CML/SML (riskmodel) */
-    .risk-ref-label { font-size: 11px !important; opacity: 1; color: var(--text-secondary); }
     .adv-score-den,
     .adv-cand-gf,
     .adv-cand-sector,
@@ -968,13 +966,6 @@
     .adv-cands-hint { font-size: 12px; }
 
     /* Stress test */
-    .dc-prox-val small,
-    .dc-live-tag { font-size: 11px; }
-    .st-scn-title { font-size: 13px; }
-    .st-scn-desc { font-size: 12px; opacity: 1; }
-    .st-pf-meta,
-    .st-bl-lbl,
-    .st-bl-item { font-size: 12px; }
 
     /* Liquidity engine */
     .lhe-tm-ghead { font-size: 11px !important; }
@@ -1045,8 +1036,6 @@
     html.day-mode .dn-tab.active,
     html.day-mode .ta-broker-add { color: #075985; }
     html.day-mode .tech-mkt-btn.active { color: #155e75; }
-    html.day-mode .sa-status-note,
-    html.day-mode .st-bl-lbl,
     html.day-mode .tech-chips .dn-tab .dn-tab-n { color: #075985; }
     html.day-mode .fw-delta.fw-down,
     html.day-mode .fw-regime-tag,
@@ -1056,14 +1045,12 @@
     html.day-mode .tech-mid,
     html.day-mode .oh-earn-in { color: #92400e; }
     html.day-mode .ta-safety b { color: #7a5600; }
-    html.day-mode .reco-gf, html.day-mode .adv-cand-gf { color: #075985 !important; }   /* main.css day rule is !important */
-    html.day-mode .dc-live-tag { color: #065f46 !important; }   /* main.css day rule is !important */
+    html.day-mode .reco-gf, html.day-mode .adv-cand-gf { color: #075985 !important; }   /* main.css day rule is !important */   /* main.css day rule is !important */
     html.day-mode .ec-tab.active { background: #0369a1; border-color: #0369a1; }
     /* Colours painted inline by JS (sentiment chip, crisis-proximity scores) → darkened like the
        other day-mode chips (risk-rec, rep-cr-grade already use this filter). */
     html.day-mode .header-sentiment .sentiment-score-badge,
-    html.day-mode .header-sentiment .sentiment-label,
-    html.day-mode .dc-prox-val { filter: brightness(0.6) saturate(1.5); }
+    html.day-mode .header-sentiment .sentiment-label { filter: brightness(0.6) saturate(1.5); }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════
@@ -1355,14 +1342,11 @@
     .msheet-btn,
     .fw-to-options,
     .gm-detail-btn,
-    .rep-peers-btn,
-    .dn-x-add-btn { min-height: 44px; }
+    .rep-peers-btn { min-height: 44px; }
     .rep-earn-actions .qw-earn-btn { display: inline-flex; align-items: center; min-height: 44px; }
     .fw-to-options { height: auto; }
     /* Headlines that open the article, and the news "open the original image" link. */
     #macroPage a.gm-text { display: flex; align-items: center; min-height: 44px; }
-    .dn-att { display: inline-flex; align-items: center; min-height: 44px; margin-top: 0; }
-    html.day-mode .dn-x-add-btn { color: #155e75; }
 
     /* In the app, css/app.css sets a few labels to 10–10.5px; the 11px floor holds there too. */
     html.is-app body :is(.risk-badge, .card-footer-label, .alloc-price, .risk-ref-label, .lhe-tm-ghead, .dn-tab-n, .ov-cell-sub, .ov-curbar-label) {

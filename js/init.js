@@ -154,8 +154,6 @@ function toggleDayMode() {
     // Charts bake their ink colors at render time — re-render any that are open
     // so light charts get black numbers (and vice versa) immediately.
     try {
-        if (document.getElementById('riskmodelPage')?.classList.contains('active')
-            && typeof openRiskAnalysis === 'function') openRiskAnalysis();
         if (document.getElementById('modal-cml-chart')
             && typeof _renderModalRiskCharts === 'function' && typeof currentModalClientId !== 'undefined'
             && currentModalClientId) _renderModalRiskCharts(currentModalClientId);
@@ -906,14 +904,10 @@ let _restoringView = false;    // while true, open/close functions must NOT push
 // Registry of the full-page views (class-based overlays).
 const _VIEW_PAGES = [
     { view: 'macro', id: 'macroPage', open: () => typeof toggleAlerts === 'function' && toggleAlerts(), close: () => typeof closeMacroPage === 'function' && closeMacroPage() },
-    { view: 'riskmodel', id: 'riskmodelPage', open: () => typeof openRiskAnalysis === 'function' && openRiskAnalysis(), close: () => typeof closeRiskAnalysis === 'function' && closeRiskAnalysis() },
     { view: 'bulkmgr', id: 'bulkPage', open: () => typeof openBulkPage === 'function' && openBulkPage(), close: () => typeof closeBulkPage === 'function' && closeBulkPage() },
-    { view: 'disconews', id: 'discordNewsPage', open: () => typeof openDiscordNews === 'function' && openDiscordNews(), close: () => typeof closeDiscordNews === 'function' && closeDiscordNews() },
     { view: 'technical', id: 'technicalPage', open: () => typeof openTechnicalPage === 'function' && openTechnicalPage(), close: () => typeof closeTechnicalPage === 'function' && closeTechnicalPage() },
     { view: 'reports', id: 'reportsPage', open: () => typeof openReportsPage === 'function' && openReportsPage(), close: () => typeof closeReportsPage === 'function' && closeReportsPage() },
     { view: 'lhe', id: 'lhePage', open: () => typeof openLHEPage === 'function' && openLHEPage(), close: () => typeof closeLHEPage === 'function' && closeLHEPage() },
-    { view: 'scanneragent', id: 'scannerPage', open: () => typeof openScannerAgentPage === 'function' && openScannerAgentPage(), close: () => typeof closeScannerAgentPage === 'function' && closeScannerAgentPage() },
-    { view: 'stresstest', id: 'stressTestPage', open: () => typeof openStressTestPage === 'function' && openStressTestPage(), close: () => typeof closeStressTestPage === 'function' && closeStressTestPage() },
     { view: 'correlation', id: 'correlationPage', open: () => typeof openCorrelationPage === 'function' && openCorrelationPage(), close: () => typeof closeCorrelationPage === 'function' && closeCorrelationPage() },
     { view: 'tradingagent', id: 'tradingAgentPage', open: () => typeof openTradingAgentPage === 'function' && openTradingAgentPage(), close: () => typeof closeTradingAgentPage === 'function' && closeTradingAgentPage() },
     { view: 'options', id: 'optionsPage', open: () => typeof openOptionsPage === 'function' && openOptionsPage(), close: () => typeof closeOptionsPage === 'function' && closeOptionsPage() },
@@ -1062,11 +1056,9 @@ window.addEventListener('popstate', function (e) {
     // Lightweight popups FIRST: back closes the topmost open popup (these push a
     // same-URL history entry when opened, so popping it just closes the popup).
     const popupClosers = [
-        ['assetFitOverlay', () => typeof closeAssetFitPopup === 'function' && closeAssetFitPopup()],
         ['stockRecoOverlay', () => typeof closeStockRecommendations === 'function' && closeStockRecommendations()],
         ['mgmtOverlay', () => typeof closeMgmtModal === 'function' && closeMgmtModal()],
         ['decisionCoreOverlay', () => typeof closeDecisionCore === 'function' && closeDecisionCore()],
-        ['scannerAgentOverlay', () => typeof closeScannerAgent === 'function' && closeScannerAgent()],
         ['qwConfigModal', () => typeof closeTickerModal === 'function' && closeTickerModal()],
     ];
     for (const [id, closer] of popupClosers) {

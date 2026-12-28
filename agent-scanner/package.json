@@ -2,11 +2,10 @@
   "name": "finextium-agent-scanner",
   "version": "1.0.0",
   "private": true,
-  "description": "Finextium 24/7 Early-Alpha intelligence agent — writes catalyst_cards to Supabase.",
-  "main": "scanner.js",
+  "description": "Finextium 24/7 data agents (reports, macro, crisis, LHE, press) — write to Supabase.",
+  "main": "reports-agent.js",
   "scripts": {
-    "start": "node scanner.js",
-    "once": "node scanner.js --once"
+    "start": "pm2 start ecosystem.config.js"
   },
   "engines": { "node": ">=18" },
   "dependencies": {
