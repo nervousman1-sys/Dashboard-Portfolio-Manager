@@ -1,0 +1,229 @@
+/* ==========================================================================
+   mobile-fit.css — phone polish on top of the existing layout (Dec 30 2026)
+   --------------------------------------------------------------------------
+   Goal: keep the familiar phone layout, but
+     1. nothing on any screen ever scrolls sideways,
+     2. every row, tab and table fits inside the screen width,
+     3. neater buttons, clearer text and calmer spacing.
+   Every rule lives inside a phone media query, so desktop is untouched.
+   Loaded last (after main.css / app.css) so it wins without !important
+   where possible; !important only where main.css already uses it.
+   ========================================================================== */
+
+@media (max-width: 768px) {
+
+    /* ── 1. NO SIDEWAYS SCROLL, EVER ─────────────────────────────────────── */
+    html, body { overflow-x: clip; max-width: 100%; }
+    .main-content, .macro-page, .riskmodel-page, .report-view, .modal, .mgmt-box {
+        max-width: 100vw;
+        overflow-x: clip;
+    }
+    img, svg, video { max-width: 100%; }
+    canvas { max-width: 100% !important; }
+    /* Long names wrap inside their box instead of pushing it wider. */
+    .client-name, .full-list-card-top, .rep-company-name { overflow-wrap: break-word; }
+    /* Flex / grid children may shrink below their content width. */
+    .stat-card, .client-card, .ov-kpi-card, .qw-ticker, .glass-card { min-width: 0; }
+
+    /* ── 2. TEXT: clearer, calmer ────────────────────────────────────────── */
+    /* Hebrew needs no extra letter spacing; it only made labels look scattered. */
+    .stat-label, .stat-sub, .section-title, .card-footer-label, .ov-kpi-label,
+    .modal-tab, .filter-btn, .client-name, .sidebar-nav-text, .portfolio-section-sub,
+    .allocation-label, .donut-legend-item, .risk-inline-label {
+        letter-spacing: 0 !important;
+    }
+    /* Glow on numbers blurs them on a small screen. */
+    .stat-value, .ov-kpi-value, .card-footer-value, .qw-price, .qw-fx-rate,
+    .val-positive, .val-negative, .val-accent {
+        text-shadow: none !important;
+    }
+    /* Signed numbers (+$1,110 / -2.2%) keep the sign on the left, as written. */
+    .stat-value, .ov-kpi-value, .card-footer-value, .alloc-pct, .alloc-price,
+    .qw-change, .qw-price, .qw-fx-rate, .qw-fx-chg, .risk-inline-ret, .pl-c-ret,
+    .pl-c-dailypnl, .pl-c-cumpnl, .cash-amount, .allocation-value,
+    .stat-sub .stat-val-green, .stat-sub .stat-val-red,
+    #tab-holdings .hold-row td:nth-child(13) {
+        direction: ltr;
+        unicode-bidi: isolate;
+    }
+    /* Small grey helper text was hard to read on the dark cards. */
+    .stat-sub, .portfolio-section-sub, .card-footer-label, .alloc-price {
+        color: rgba(226, 232, 240, 0.72);
+    }
+    html.day-mode .stat-sub, html.day-mode .portfolio-section-sub,
+    html.day-mode .card-footer-label, html.day-mode .alloc-price {
+        color: #5b5345;
+    }
+
+    /* ── 3. TOP STRIP: index tiles + USD/ILS ─────────────────────────────── */
+    .quick-watch-bar { overflow: hidden; padding-inline: 12px; }
+    .qw-tickers {
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px;
+        overflow: visible !important;
+        width: 100%;
+    }
+    .qw-ticker { padding: 8px 4px !important; }
+    .qw-fx {
+        width: 100%;
+        box-sizing: border-box;
+        flex-wrap: wrap;
+        row-gap: 2px;
+    }
+    /* The "shekel stronger/weaker" note now sits inside the card, never past its edge. */
+    .qw-fx-chg {
+        max-width: 100%;
+        white-space: normal;
+        font-size: 11px;
+    }
+
+    /* ── 4. SUMMARY CARDS (KPIs) ─────────────────────────────────────────── */
+    .summary-bar { gap: 10px; }
+    .stat-card { padding: 14px 12px !important; }
+    .stat-label { font-size: 12.5px; }
+    .stat-sub { font-size: 11.5px; line-height: 1.35; }
+
+    /* Risk strip under the filters: wraps neatly instead of running past the edge. */
+    .risk-mini-summary {
+        flex-wrap: wrap !important;
+        justify-content: center;
+        row-gap: 6px;
+        overflow: visible !important;
+        padding-inline: 12px;
+    }
+    .risk-inline-item { white-space: nowrap; }
+
+    /* ── 5. FILTERS & SEARCH ─────────────────────────────────────────────── */
+    .filters-search-row { gap: 10px; }
+    /* Risk chips: four equal buttons on one row. */
+    .filters > .filter-group {
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px;
+        width: 100%;
+    }
+    .filters > .filter-group > .filter-btn {
+        min-height: 38px;
+        padding: 8px 2px !important;
+        font-size: 12.5px !important;
+        white-space: nowrap;
+        text-align: center;
+    }
+    .additional-filters-inline .filter-group { flex-wrap: wrap; gap: 6px; }
+    .additional-filters-inline .filter-btn { min-height: 36px; padding: 7px 12px; font-size: 12.5px; }
+    .additional-filters-inline { flex-wrap: wrap !important; overflow: visible !important; }
+
+    /* ── 6. PORTFOLIO CARDS ──────────────────────────────────────────────── */
+    /* Edit / deposit / delete are always visible on a phone (no hover there). */
+    .client-card .card-actions { opacity: 1 !important; gap: 6px; }
+    .client-card .card-action-btn {
+        width: 34px; height: 34px;
+        display: inline-flex; align-items: center; justify-content: center;
+    }
+    .client-card .card-action-btn.delete { margin-inline-start: 6px; }
+    .client-card .card-header { gap: 10px; align-items: flex-start; }
+    .client-card .card-header-start { min-width: 0; flex: 1 1 auto; }
+    .client-card .client-name { font-size: 17px; line-height: 1.3; }
+    .client-card .card-header-end { flex: 0 0 auto; }
+    /* Donut: smaller, so the holdings list is visible without a long scroll. */
+    .client-card .chart-container { width: 150px !important; height: 150px !important; }
+    .client-card .allocation-row { gap: 6px; }
+    .client-card .allocation-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .card-footer { gap: 6px; }
+    .card-footer-stat { min-width: 0; }
+    .card-footer-value { font-size: 15px; }
+
+    /* ── 7. PORTFOLIO WINDOW (modal) ─────────────────────────────────────── */
+    /* Tabs: all nine in a tidy grid of three per row, nothing hidden off-screen. */
+    .modal-tab-bar {
+        display: grid !important;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+        padding: 6px 8px;
+        overflow: visible !important;
+    }
+    .modal-tab {
+        padding: 9px 4px !important;
+        font-size: 12.5px !important;
+        border-radius: 10px;
+        border-bottom: 0 !important;
+        white-space: normal;
+        line-height: 1.25;
+        text-align: center;
+    }
+    .modal-tab.active {
+        background: rgba(0, 229, 255, 0.12);
+        color: var(--accent-blue, #00e5ff);
+    }
+    html.day-mode .modal-tab.active { background: rgba(14, 116, 144, 0.12); color: #0e7490; }
+    /* Header action chips wrap instead of running out of the header. */
+    .modal-header > div:last-child { flex-wrap: wrap; overflow: visible !important; gap: 6px; }
+    /* Overview KPIs: two per row. */
+    .ov-hero-block { overflow: visible; }
+    .ov-hero-kpis {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .ov-kpi-card { padding: 8px 4px !important; }
+    .ov-kpi-card + .ov-kpi-card::before { display: none !important; }
+    .ov-hero-sep { display: none !important; }
+
+    /* ── 8. TABLES FIT THE SCREEN ────────────────────────────────────────── */
+    /* Table wrappers no longer scroll sideways: the table itself fits the width. */
+    .holdings-table-wrapper, .risk-table-scroll, .rep-table-scroll, .risk-corr-scroll,
+    .fw-matrix-wrap {
+        overflow-x: visible !important;
+        max-width: 100%;
+    }
+    .holdings-table-wrapper table, .risk-table-scroll table, .rep-table-scroll table,
+    .risk-corr-scroll table, .fw-matrix-wrap table, .risk-table, .sector-table {
+        width: 100% !important;
+        min-width: 0 !important;
+        table-layout: fixed;
+    }
+    .holdings-table-wrapper th, .holdings-table-wrapper td,
+    .risk-table-scroll th, .risk-table-scroll td,
+    .rep-table-scroll th, .rep-table-scroll td,
+    .risk-corr-scroll th, .risk-corr-scroll td,
+    .fw-matrix-wrap th, .fw-matrix-wrap td,
+    .risk-table th, .risk-table td, .sector-table th, .sector-table td {
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+        word-break: normal;
+        padding: 6px 3px !important;
+        font-size: 11px !important;
+        line-height: 1.3;
+    }
+    /* The technical table keeps its own 5-column phone layout. */
+    #technicalPage .tech-table { table-layout: auto; }
+    #technicalPage .tech-table th, #technicalPage .tech-table td { font-size: 12px !important; padding: 9px 4px !important; }
+
+    /* ── 9. CHIP ROWS & TOOLBARS WRAP ────────────────────────────────────── */
+    .tech-toolbar, .tech-chips, .rep-new-chips, .macro-tabs, .fsx-ranges, .fsx-chips,
+    .fullscreen-chart-header .benchmark-options {
+        flex-wrap: wrap !important;
+        overflow: visible !important;
+        row-gap: 6px;
+        -webkit-mask-image: none !important;
+        mask-image: none !important;
+    }
+    .tech-mkt-btn { min-width: 0; }
+
+    /* ── 10. BUTTONS: comfortable to tap ─────────────────────────────────── */
+    .header-action-btn, .time-range-btn, .view-toggle-btn { min-height: 34px; }
+    .time-range-btn { padding-inline: 10px; }
+}
+
+/* Bottom navigation is shown up to 1023px; keep its labels from colliding. */
+@media (max-width: 1023px) {
+    .mobile-nav-btn span:not(.alert-count) { font-size: 11px; letter-spacing: 0; }
+}
+
+/* Day mode: gains stay green and losses stay red on the summary cards
+   (main.css painted every value black in day mode). Phone only. */
+@media (max-width: 768px) {
+    html.day-mode .stat-value.stat-val-green, html.day-mode .stat-sub .stat-val-green { color: #15803d !important; }
+    html.day-mode .stat-value.stat-val-red,   html.day-mode .stat-sub .stat-val-red   { color: #b91c1c !important; }
+}

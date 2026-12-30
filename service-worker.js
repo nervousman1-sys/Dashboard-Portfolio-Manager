@@ -1,6 +1,6 @@
 // ========== SERVICE WORKER - Stale-While-Revalidate Cache Strategy ==========
 
-const CACHE_NAME = 'portfolio-dashboard-v488';
+const CACHE_NAME = 'portfolio-dashboard-v492';
 
 // Static assets to cache on install
 const STATIC_ASSETS = [
@@ -73,6 +73,7 @@ self.addEventListener('activate', (event) => {
 // cached version could cause the price overwrite loop or auth UI disappearance.
 const NETWORK_FIRST_FILES = [
     'index.html',
+    'mobile-fit.css',
     'main.css',   // design/CSS updates must apply on the first reload (no stale-while-revalidate lag)
     'auth.css',
     'auth.js',
