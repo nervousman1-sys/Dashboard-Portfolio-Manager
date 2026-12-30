@@ -678,12 +678,12 @@ function renderSummaryBar() {
             </div>
             <div class="stat-card">
                 <span class="stat-label">רווח / הפסד כולל</span>
-                <span class="stat-value ${profitClass === 'positive' ? 'stat-val-green' : profitClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין למחירים...</span>' : `${profitSign}${formatCurrency(Math.abs(totalProfit))}`}</span>
+                <span class="stat-value ${profitClass === 'positive' ? 'stat-val-green' : profitClass === 'negative' ? 'stat-val-red' : ''}">${globalAllStale ? '<span class="stat-stale">ממתין למחירים...</span>' : `${profitSign || '-'}${formatCurrency(Math.abs(totalProfit))}`}</span>
                 <span class="stat-sub">${globalAllStale ? '—' : `תשואה: <span class="${profitClass === 'positive' ? 'stat-val-green' : profitClass === 'negative' ? 'stat-val-red' : ''}" style="font-weight:800">${profitSign}${totalReturn.toFixed(2)}%</span>`}</span>
             </div>
             <div class="stat-card">
                 <span class="stat-label">רווח / הפסד ממומש</span>
-                <span class="stat-value ${hasRealized ? (realizedPnl >= 0 ? 'stat-val-green' : 'stat-val-red') : ''}">${hasRealized ? `${realizedSign}${formatCurrency(Math.abs(realizedPnl))}` : '—'}</span>
+                <span class="stat-value ${hasRealized ? (realizedPnl >= 0 ? 'stat-val-green' : 'stat-val-red') : ''}">${hasRealized ? `${realizedSign || '-'}${formatCurrency(Math.abs(realizedPnl))}` : '—'}</span>
                 <span class="stat-sub">מתחילת שנה</span>
             </div>
             <div class="stat-card">
@@ -918,8 +918,8 @@ function _renderListView(filtered, container) {
             <div class="pl-cell pl-c-risk"><span class="risk-badge ${c.risk}">${c.riskLabel || c.risk}</span></div>
             <div class="pl-cell pl-c-size">${formatCurrency(_clientDisplayValue(c))}</div>
             <div class="pl-cell pl-c-ret ${retClass}">${retSign}${m.returnPct.toFixed(2)}%</div>
-            <div class="pl-cell pl-c-cumpnl ${cumPnlClass}">${cumPnlSign}${formatCurrency(Math.abs(m.cumulativePnl))}</div>
-            <div class="pl-cell pl-c-dailypnl ${dailyPnlClass}">${dailyPnlSign}${formatCurrency(Math.abs(m.dailyPnl))}</div>
+            <div class="pl-cell pl-c-cumpnl ${cumPnlClass}">${cumPnlSign || '-'}${formatCurrency(Math.abs(m.cumulativePnl))}</div>
+            <div class="pl-cell pl-c-dailypnl ${dailyPnlClass}">${dailyPnlSign || '-'}${formatCurrency(Math.abs(m.dailyPnl))}</div>
             <div class="pl-cell pl-c-score"><span class="pl-score-badge" style="color:${_msCol};border-color:${_msCol}">${modelScore}</span></div>
             <div class="pl-cell pl-c-conc">${m.concentration.toFixed(0)}%</div>
             <div class="pl-cell pl-c-exp">${m.marketExposure}%</div>
@@ -1101,8 +1101,8 @@ function _renderFullList(list) {
                 </div>
                 <div class="full-list-card-details">
                     <div class="fl-detail-grid">
-                        <div class="fl-detail-item"><span class="fl-detail-label">רווח/הפסד מצטבר</span><span class="fl-detail-val price-change ${cumClass}">${cumSign}${formatCurrency(Math.abs(m.cumulativePnl))}</span></div>
-                        <div class="fl-detail-item"><span class="fl-detail-label">רווח/הפסד יומי</span><span class="fl-detail-val price-change ${dailyClass}">${dailySign}${formatCurrency(Math.abs(m.dailyPnl))}</span></div>
+                        <div class="fl-detail-item"><span class="fl-detail-label">רווח/הפסד מצטבר</span><span class="fl-detail-val price-change ${cumClass}">${cumSign || '-'}${formatCurrency(Math.abs(m.cumulativePnl))}</span></div>
+                        <div class="fl-detail-item"><span class="fl-detail-label">רווח/הפסד יומי</span><span class="fl-detail-val price-change ${dailyClass}">${dailySign || '-'}${formatCurrency(Math.abs(m.dailyPnl))}</span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">ציון מודל</span><span class="fl-detail-val"><span class="pl-score-badge" style="color:${_msCol};border-color:${_msCol}">${modelScore}</span></span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">ריכוזיות</span><span class="fl-detail-val">${m.concentration.toFixed(0)}% ${m.topHolding ? '(' + m.topHolding + ')' : ''}</span></div>
                         <div class="fl-detail-item"><span class="fl-detail-label">חשיפת מניות</span><span class="fl-detail-val">${m.marketExposure}%</span></div>
@@ -1141,8 +1141,8 @@ function _renderFullList(list) {
                 <div class="pl-cell pl-c-risk"><span class="risk-badge ${c.risk}">${c.riskLabel || c.risk}</span></div>
                 <div class="pl-cell pl-c-size">${formatCurrency(_clientDisplayValue(c))}</div>
                 <div class="pl-cell pl-c-ret ${retClass}">${retSign}${m.returnPct.toFixed(2)}%</div>
-                <div class="pl-cell pl-c-cumpnl ${cumClass}">${cumSign}${formatCurrency(Math.abs(m.cumulativePnl))}</div>
-                <div class="pl-cell pl-c-dailypnl ${dailyClass}">${dailySign}${formatCurrency(Math.abs(m.dailyPnl))}</div>
+                <div class="pl-cell pl-c-cumpnl ${cumClass}">${cumSign || '-'}${formatCurrency(Math.abs(m.cumulativePnl))}</div>
+                <div class="pl-cell pl-c-dailypnl ${dailyClass}">${dailySign || '-'}${formatCurrency(Math.abs(m.dailyPnl))}</div>
                 <div class="pl-cell pl-c-score"><span class="pl-score-badge" style="color:${_msCol};border-color:${_msCol}">${modelScore}</span></div>
                 <div class="pl-cell pl-c-conc">${m.concentration.toFixed(0)}%</div>
                 <div class="pl-cell pl-c-exp">${m.marketExposure}%</div>
@@ -1536,7 +1536,7 @@ function renderClientCards() {
                 </div>
                 <div class="card-footer-stat card-footer-stat-center">
                     <span class="card-footer-label">רווח / הפסד</span>
-                    <span class="card-footer-value ${returnColor}">${allPricesStale ? '<span class="stat-stale">—</span>' : `${profitSign}${formatCurrency(Math.abs(profit))}`}</span>
+                    <span class="card-footer-value ${returnColor}">${allPricesStale ? '<span class="stat-stale">—</span>' : `${profitSign || '-'}${formatCurrency(Math.abs(profit))}`}</span>
                 </div>
                 <div class="card-footer-stat card-footer-stat-end">
                     <span class="card-footer-label">שווי תיק${_fxAdjustedReturn ? ' <span class="fx-badge">FX</span>' : ''}</span>

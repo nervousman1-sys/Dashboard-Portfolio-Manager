@@ -57,7 +57,7 @@ function _fwRenderShell(bodyHtml) {
     el.innerHTML = `
         <div class="ec-head fw-head">
             <button type="button" class="ec-collapse" id="fwCollapseBtn" title="קפל / פתח" onclick="fwToggleCollapse()">${_fwCollapsed ? '▸' : '▾'}</button>
-            <span class="ec-title">🏦 FedWatch — הסתברויות להחלטות הריבית של הפד</span>
+            <span class="ec-title">🏦 FedWatch<span class="fw-title-sub">הסתברויות להחלטות הריבית של הפד</span></span>
             ${d ? `<span class="fw-asof">נכון ל-${_fwDate(d.asOf)}</span>` : ''}
             <button type="button" class="gm-refresh" title="רענן" onclick="fwRefresh()">⟳</button>
         </div>

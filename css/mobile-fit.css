@@ -227,3 +227,137 @@
     html.day-mode .stat-value.stat-val-green, html.day-mode .stat-sub .stat-val-green { color: #15803d !important; }
     html.day-mode .stat-value.stat-val-red,   html.day-mode .stat-sub .stat-val-red   { color: #b91c1c !important; }
 }
+
+/* ==========================================================================
+   Pass 2 (Dec 30): precise lists and tables on every page. Phone only.
+   ========================================================================== */
+@media (max-width: 768px) {
+
+    /* ── Technical analysis table: one-line rows, columns under their headers ── */
+    #technicalPage .tech-table { table-layout: fixed !important; width: 100% !important; }
+    #technicalPage .tech-table th:nth-child(1), #technicalPage .tech-table td:nth-child(1) { width: 27%; }
+    #technicalPage .tech-table th:nth-child(2), #technicalPage .tech-table td:nth-child(2) { width: 23%; }
+    #technicalPage .tech-table th:nth-child(3), #technicalPage .tech-table td:nth-child(3) { width: 15%; }
+    #technicalPage .tech-table th:nth-child(4), #technicalPage .tech-table td:nth-child(4) { width: 17%; }
+    #technicalPage .tech-table th:nth-child(9), #technicalPage .tech-table td:nth-child(9) { width: 18%; }
+    #technicalPage .tech-table th,
+    #technicalPage .tech-table td {
+        padding: 11px 3px !important;
+        font-size: 12.5px !important;
+        line-height: 1.25;
+        vertical-align: middle;
+        text-align: center !important;
+        white-space: nowrap !important;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    #technicalPage .tech-table th { font-size: 11px !important; font-weight: 800; white-space: normal !important; }
+    #technicalPage .tech-table th:nth-child(1),
+    #technicalPage .tech-table td:nth-child(1) { text-align: start !important; padding-inline-start: 8px !important; }
+    #technicalPage .tech-table td:nth-child(2) { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+    #technicalPage .tech-table td { font-variant-numeric: tabular-nums; }
+    /* Ticker + alert bell on one line; the TradingView link lives in the row's detail sheet (tap the row). */
+    #technicalPage .tech-name-cell { display: flex; align-items: center; min-width: 0; }
+    #technicalPage .tech-name-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    #technicalPage .tech-tk { font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
+    #technicalPage .tech-tv { display: none !important; }
+    #technicalPage .gold-bell-btn { flex: 0 0 auto; padding: 0 !important; width: 22px; height: 22px; min-height: 0 !important; }
+    #technicalPage .gold-bell-btn .gb-ico { width: 14px; height: 14px; }
+    /* Weekly RSI: the hidden warning chip now colours the number instead. */
+    #technicalPage .tech-warn.ob + .tech-rsiw-num { color: #f87171 !important; }
+    #technicalPage .tech-warn.os + .tech-rsiw-num { color: #34d399 !important; }
+    #technicalPage .tech-table tbody tr { border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+    html.day-mode #technicalPage .tech-table tbody tr { border-bottom-color: rgba(58, 50, 36, 0.12); }
+
+    /* Indicator filter chips: an even two-column grid instead of ragged rows. */
+    .tech-chips {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px !important;
+        overflow: visible !important;
+        width: 100%;
+    }
+    .tech-chips::before { grid-column: 1 / -1; justify-self: start; margin-bottom: 2px; }
+    .tech-chips .dn-tab {
+        display: flex !important;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-height: 38px;
+        min-width: 0;
+        padding: 6px 12px !important;
+        margin: 0 !important;
+        border-radius: 10px !important;
+        font-size: 12px !important;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .tech-chips .dn-tab .dn-tab-n {
+        flex: 0 0 auto;
+        min-width: 26px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        padding: 1px 6px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.06);
+        opacity: 1;
+    }
+    html.day-mode .tech-chips .dn-tab .dn-tab-n { background: rgba(58, 50, 36, 0.08); }
+
+    /* ── Macro cards (FedWatch, economic calendar): title on one line, buttons aligned ── */
+    .ec-head, .gm-head {
+        display: grid !important;
+        grid-template-columns: 36px minmax(0, 1fr) 36px;
+        align-items: center;
+        gap: 8px;
+    }
+    .ec-head .ec-collapse, .ec-head .gm-refresh, .gm-head .ec-collapse, .gm-head .gm-refresh {
+        width: 36px; height: 36px; min-height: 0 !important;
+        padding: 0 !important;
+        display: inline-flex; align-items: center; justify-content: center;
+        border-radius: 10px;
+    }
+    .ec-head .ec-collapse, .gm-head .ec-collapse { grid-column: 1; grid-row: 1; }
+    .ec-head .gm-refresh, .gm-head .gm-refresh { grid-column: 3; grid-row: 1; }
+    .ec-head .ec-agent-tag, .ec-head .macro-agent-tag { grid-column: 1 / -1; grid-row: 3; justify-self: center; }
+    .gm-head .gm-title { grid-column: 2; grid-row: 1; font-size: 14.5px !important; line-height: 1.3; text-align: center; }
+    .ec-head .ec-title {
+        grid-column: 2; grid-row: 1;
+        font-size: 14.5px !important;
+        line-height: 1.3;
+        text-align: center;
+        overflow-wrap: normal;
+    }
+    .fw-title-sub { display: block; font-size: 11.5px; font-weight: 600; color: var(--text-secondary, #94a3b8); margin-top: 2px; }
+    .ec-head .fw-asof { grid-column: 1 / -1; grid-row: 2; text-align: center; font-size: 11.5px; }
+    html.day-mode .fw-title-sub { color: #5b5345; }
+
+    /* ── Financial reports grid: every card has the same three slots ── */
+    .rep-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+    .rep-card {
+        display: grid !important;
+        grid-template-columns: 18px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 4px;
+        padding: 12px 8px !important;
+        min-height: 52px;
+    }
+    .rep-card .rep-star { grid-column: 1; justify-self: center; position: static !important; }
+    .rep-card .rep-card-ticker { grid-column: 2; display: block !important; text-align: center; font-size: 13.5px; letter-spacing: 0 !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rep-card .rep-card-scoreblock { grid-column: 3; gap: 3px; }
+    /* The improvement arrow keeps its place even when empty, so every score lines up. */
+    .rep-card-beat-slot { display: inline-flex !important; width: 10px; justify-content: center; }
+    .rep-card-score { min-width: 30px; padding: 2px 5px !important; font-variant-numeric: tabular-nums; }
+}
+
+/* FedWatch subtitle: inline after a dash on wide screens, its own line on phones. */
+.fw-title-sub::before { content: " — "; }
+@media (max-width: 768px) { .fw-title-sub::before { content: none; } }
+
+/* Report quarter table: signed amounts read as written (-$2.28B, +13.6%). Phone only. */
+@media (max-width: 768px) {
+    .rep-table td:not(.rep-metric-name) { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+    .rep-table td:not(.rep-metric-name) .rep-delta { display: block; }
+    .rep-table .rep-nc, .rep-table .rep-delta-ref { direction: rtl; unicode-bidi: isolate; }
+}

@@ -250,8 +250,8 @@ function _buildHoldingsTable(client) {
             <td style="font-weight:600">${_pctOfPort >= 0.05 ? _pctOfPort.toFixed(1) + '%' : '<span style="color:var(--text-muted)">—</span>'}</td>
             <td id="beta_${h.id}" data-bticker="${h.type === 'stock' ? h.ticker : ''}">${_betaCell}</td>
             <td class="price-change ${isStale ? '' : changeClass}">${isStale ? '<span style="color:var(--text-muted)">ממתין...</span>' : `${changeSign}${change.toFixed(2)}%`}</td>
-            <td class="price-change ${isStale ? '' : dailyProfitClass}">${isStale ? '<span style="color:var(--text-muted)">ממתין...</span>' : `${dailyProfitSign}${formatCurrency(Math.abs(dailyProfit), h.currency)}`}</td>
-            <td class="price-change ${isStale ? '' : holdingProfitClass}">${isStale ? '<span style="color:var(--text-muted)">ממתין...</span>' : `${holdingProfitSign}${formatCurrency(Math.abs(holdingProfit), h.currency)}`}</td>
+            <td class="price-change ${isStale ? '' : dailyProfitClass}">${isStale ? '<span style="color:var(--text-muted)">ממתין...</span>' : `${dailyProfitSign || '-'}${formatCurrency(Math.abs(dailyProfit), h.currency)}`}</td>
+            <td class="price-change ${isStale ? '' : holdingProfitClass}">${isStale ? '<span style="color:var(--text-muted)">ממתין...</span>' : `${holdingProfitSign || '-'}${formatCurrency(Math.abs(holdingProfit), h.currency)}`}</td>
             <td class="price-change ${isStale ? '' : holdingProfitClass}" style="font-weight:700">${isStale ? '<span style="color:var(--text-muted)">ממתין...</span>' : `${holdingProfitSign}${holdingReturn.toFixed(2)}%`}</td>
             <td>
                 <button class="holding-action-btn buy" onclick="openMgmtModal('buyHolding', {client: clients.find(c=>c.id===${client.id}), holdingId: ${h.id}, holding: clients.find(c=>c.id===${client.id}).holdings.find(h=>h.id===${h.id})})">קנה</button>
@@ -272,8 +272,8 @@ function _buildHoldingsTable(client) {
         <td style="font-weight:700;color:var(--text-primary)">${formatCurrency(totalHoldingsValue)}</td>
         <td></td><td></td>
         <td class="price-change ${totalDailyClass}" style="font-weight:700">${totalDailySign}${totalDailyPct.toFixed(2)}%</td>
-        <td class="price-change ${totalDailyClass}" style="font-weight:700">${totalDailySign}${formatCurrency(Math.abs(totalDailyPnL))}</td>
-        <td class="price-change ${totalPnLClass}" style="font-weight:700">${totalPnLSign}${formatCurrency(Math.abs(totalHoldingsPnL))}</td>
+        <td class="price-change ${totalDailyClass}" style="font-weight:700">${totalDailySign || '-'}${formatCurrency(Math.abs(totalDailyPnL))}</td>
+        <td class="price-change ${totalPnLClass}" style="font-weight:700">${totalPnLSign || '-'}${formatCurrency(Math.abs(totalHoldingsPnL))}</td>
         <td class="price-change ${totalPnLClass}" style="font-weight:700">${totalPnLSign}${totalReturnPctHoldings.toFixed(2)}%</td>
         <td></td>
     </tr>`;
@@ -487,8 +487,8 @@ async function openModal(clientId) {
             <td style="font-weight:600">${_pctOfPort >= 0.05 ? _pctOfPort.toFixed(1) + '%' : '<span style="color:var(--text-muted)">—</span>'}</td>
             <td id="beta_${h.id}" data-bticker="${h.type === 'stock' ? h.ticker : ''}">${_betaCell}</td>
             <td class="price-change ${isStale ? '' : changeClass}">${isStale ? '<span style="color:var(--text-muted)">ממתין...</span>' : `${changeSign}${change.toFixed(2)}%`}</td>
-            <td class="price-change ${isStale ? '' : dailyProfitClass}">${isStale ? '<span style="color:var(--text-muted)">ממתין...</span>' : `${dailyProfitSign}${formatCurrency(Math.abs(dailyProfit), h.currency)}`}</td>
-            <td class="price-change ${isStale ? '' : holdingProfitClass}">${isStale ? '<span style="color:var(--text-muted)">ממתין...</span>' : `${holdingProfitSign}${formatCurrency(Math.abs(holdingProfit), h.currency)}`}</td>
+            <td class="price-change ${isStale ? '' : dailyProfitClass}">${isStale ? '<span style="color:var(--text-muted)">ממתין...</span>' : `${dailyProfitSign || '-'}${formatCurrency(Math.abs(dailyProfit), h.currency)}`}</td>
+            <td class="price-change ${isStale ? '' : holdingProfitClass}">${isStale ? '<span style="color:var(--text-muted)">ממתין...</span>' : `${holdingProfitSign || '-'}${formatCurrency(Math.abs(holdingProfit), h.currency)}`}</td>
             <td class="price-change ${isStale ? '' : holdingProfitClass}" style="font-weight:700">${isStale ? '<span style="color:var(--text-muted)">ממתין...</span>' : `${holdingProfitSign}${holdingReturn.toFixed(2)}%`}</td>
             <td>
                 <button class="holding-action-btn buy" onclick="openMgmtModal('buyHolding', {client: clients.find(c=>c.id===${client.id}), holdingId: ${h.id}, holding: clients.find(c=>c.id===${client.id}).holdings.find(h=>h.id===${h.id})})">קנה</button>
@@ -515,8 +515,8 @@ async function openModal(clientId) {
         <td></td>
         <td></td>
         <td class="price-change ${totalDailyClass}" style="font-weight:700">${totalDailySign}${totalDailyPct.toFixed(2)}%</td>
-        <td class="price-change ${totalDailyClass}" style="font-weight:700">${totalDailySign}${formatCurrency(Math.abs(totalDailyPnL))}</td>
-        <td class="price-change ${totalPnLClass}" style="font-weight:700">${totalPnLSign}${formatCurrency(Math.abs(totalHoldingsPnL))}</td>
+        <td class="price-change ${totalDailyClass}" style="font-weight:700">${totalDailySign || '-'}${formatCurrency(Math.abs(totalDailyPnL))}</td>
+        <td class="price-change ${totalPnLClass}" style="font-weight:700">${totalPnLSign || '-'}${formatCurrency(Math.abs(totalHoldingsPnL))}</td>
         <td class="price-change ${totalPnLClass}" style="font-weight:700">${totalPnLSign}${totalReturnPctHoldings.toFixed(2)}%</td>
         <td></td>
     </tr>`;
@@ -585,7 +585,7 @@ async function openModal(clientId) {
                         <div class="ov-hero-kpis">
                             <div class="ov-kpi-card ${totalProfit >= 0 ? 'kpi-positive' : 'kpi-negative'}">
                                 <span class="ov-kpi-label">רווח/הפסד לא ממומש</span>
-                                <span class="ov-kpi-value ${totalProfit >= 0 ? 'val-positive' : 'val-negative'}">${totalProfitSign}${formatCurrency(Math.abs(totalProfit))}</span>
+                                <span class="ov-kpi-value ${totalProfit >= 0 ? 'val-positive' : 'val-negative'}">${totalProfitSign || '-'}${formatCurrency(Math.abs(totalProfit))}</span>
                             </div>
                             <div class="ov-kpi-card" id="ovRealizedCard" title="רווח/הפסד שנצבר ממכירות בפועל (פוזיציות שנסגרו)">
                                 <span class="ov-kpi-label">רווח/הפסד ממומש</span>
@@ -986,7 +986,7 @@ async function _loadTransactionHistory(portfolioId) {
             if ((t.type === 'sell' || t.type === 'option_close') && t.realizedPnl !== null && t.realizedPnl !== undefined) {
                 const pnlClass = t.realizedPnl >= 0 ? 'positive' : 'negative';
                 const pnlSign = t.realizedPnl >= 0 ? '+' : '';
-                pnlCell = `<span class="price-change ${pnlClass}">${pnlSign}${formatCurrency(Math.abs(t.realizedPnl))}</span>`;
+                pnlCell = `<span class="price-change ${pnlClass}">${pnlSign || '-'}${formatCurrency(Math.abs(t.realizedPnl))}</span>`;
             } else if (t.description) {
                 pnlCell = `<span class="tx-pnl-note">${esc(t.description)}</span>`;
             }
@@ -1126,7 +1126,7 @@ function generateReport(clientId) {
             <div class="report-stats-grid">
                 <div class="report-stat"><div class="label">שווי תיק</div><div class="value">${formatCurrency(client.portfolioValue)}</div></div>
                 <div class="report-stat"><div class="label">השקעה ראשונית</div><div class="value">${formatCurrency(client.initialInvestment)}</div></div>
-                <div class="report-stat"><div class="label">רווח/הפסד</div><div class="value" style="color:${totalProfit >= 0 ? 'green' : 'red'}">${profitSign}${formatCurrency(Math.abs(totalProfit))}</div></div>
+                <div class="report-stat"><div class="label">רווח/הפסד</div><div class="value" style="color:${totalProfit >= 0 ? 'green' : 'red'}">${profitSign || '-'}${formatCurrency(Math.abs(totalProfit))}</div></div>
                 <div class="report-stat"><div class="label">תשואה כוללת</div><div class="value" style="color:${totalReturn >= 0 ? 'green' : 'red'}">${profitSign}${totalReturn.toFixed(2)}%</div></div>
                 <div class="report-stat"><div class="label">תשואה חודש</div><div class="value">${getPeriodReturn(1)}</div></div>
                 <div class="report-stat"><div class="label">תשואה שנה</div><div class="value">${getPeriodReturn(12)}</div></div>
