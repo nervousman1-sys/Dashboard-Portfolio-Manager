@@ -1,3 +1,6 @@
+/* Phone polish (mobile-fit.css): every rule there sits inside a phone media query. */
+@import url("mobile-fit.css?v=1");
+
 /* ========== AUTH - Login/Register Form Styles ========== */
 
 .auth-overlay {
